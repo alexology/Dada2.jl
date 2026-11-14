@@ -434,7 +434,7 @@ end
 nsubs(s::Sub) = length(s.pos)
 
 function al2subs(al::PairAlignment)
-    map = UInt16[]; pos = UInt16[]; nt0 = UInt8[]; nt1 = UInt8[]
+    map = sizehint!(UInt16[], length(al.al0)); pos = UInt16[]; nt0 = UInt8[]; nt1 = UInt8[]
     i0 = 0; i1 = 0
     @inbounds for k in eachindex(al.al0)
         a = al.al0[k]; b = al.al1[k]
@@ -603,11 +603,15 @@ end
 # Lambda and abundance p-values (pval.cpp)
 
 "Probability that the center produces the raw: product over raw positions, in order."
-function compute_lambda(raw::RawSeq, sub::CompactSub, err::Matrix{Float64})
-    lambda = 1.0; s = 1; ns = length(sub.pos)
+compute_lambda(raw::RawSeq, sub::CompactSub, err::Matrix{Float64}) =
+    compute_lambda(raw, sub.pos, sub.trans, err)
+
+function compute_lambda(raw::RawSeq, pos::AbstractVector{UInt16}, trans::AbstractVector{UInt8},
+                        err::Matrix{Float64})
+    lambda = 1.0; s = 1; ns = length(pos)
     @inbounds for p in eachindex(raw.seq)
-        if s <= ns && sub.pos[s] == p
-            t = Int(sub.trans[s]); s += 1
+        if s <= ns && pos[s] == p
+            t = Int(trans[s]); s += 1
         else
             t = 5*(raw.seq[p]-1) + 1
         end
@@ -659,30 +663,38 @@ end
 Cluster() = Cluster(0, Int[], 0, true, true, 0, 0.0, 1.0, 0.0, NO_COMPARISON, Comparison[])
 
 """
-Substitutions of the uniques compared with one centre (`nothing`: screened
-out by k-mers), with indices in increasing order.
+Substitutions of the uniques compared with one centre, with indices in
+increasing order. `aligned[k]` is false for a unique screened out by k-mers.
+The substitutions of the aligned uniques are stored back to back, without
+one object per pair: those of the `q`-th aligned unique are
+`pos[start[q]:start[q+1]-1]` and `trans[...]` (query positions and 16-row
+transition indices, as `CompactSub`).
 """
 struct CenterComparisons
     index::Vector{Int32}
-    subs::Vector{Union{Nothing,CompactSub}}
+    aligned::BitVector
+    start::Vector{UInt32}  # number of aligned uniques + 1
+    pos::Vector{UInt16}
+    trans::Vector{UInt8}
 end
 Base.length(c::CenterComparisons) = length(c.index)
 
-"Merge two index-ordered comparison lists (indices are disjoint)."
-function merge_comparisons(a::CenterComparisons, index::Vector{Int32}, subs)
-    isempty(index) && return a
-    n = length(a.index) + length(index)
-    out = CenterComparisons(Vector{Int32}(undef, n), Vector{Union{Nothing,CompactSub}}(undef, n))
-    i = j = 1
-    for k in 1:n
-        if j > length(index) || (i <= length(a.index) && a.index[i] < index[j])
-            out.index[k] = a.index[i]; out.subs[k] = a.subs[i]; i += 1
-        else
-            out.index[k] = index[j]; out.subs[k] = subs[j]; j += 1
-        end
-    end
-    out
+"""
+Final alignment of a unique with its centre: number of substitutions and the
+centre → unique position map (0 = gap), `nothing` when it is the identity
+(no indels, the usual case), to keep one small object per unique.
+"""
+struct FinalAlignment
+    center::Int32
+    nsubs::Int32
+    map::Union{Nothing,Vector{UInt16}}
 end
+function FinalAlignment(center::Integer, sub::Sub)
+    identity = all(k -> @inbounds(sub.map[k]) == k, eachindex(sub.map))
+    FinalAlignment(Int32(center), Int32(nsubs(sub)), identity ? nothing : sub.map)
+end
+"Position of the unique aligned with centre position `pos0` (0 for a gap)."
+@inline mapped(f::FinalAlignment, pos0::Int) = f.map === nothing ? pos0 : Int(@inbounds f.map[pos0])
 
 "Mean qualities of unique `i` rounded half away from zero, as upstream `raw_new`."
 rounded_qualities(q::MeanQualities, i::Int) = q.counts[i] == 1 ? UInt8.(q.sums[i]) :
@@ -701,7 +713,7 @@ mutable struct InferenceCache
     options::Union{Nothing,AlignOptions}
     cache_alignments::Bool
     compare::Vector{Union{Nothing,CenterComparisons}}  # by centre
-    final::Vector{Union{Nothing,Tuple{Int32,Sub}}}     # by unique: (centre, alignment)
+    final::Vector{Union{Nothing,FinalAlignment}}       # by unique
 end
 
 function InferenceCache(d::Derep; useKmers=true, cacheAlignments=true, threaded=true, kwargs...)
@@ -713,7 +725,7 @@ function InferenceCache(d::Derep; useKmers=true, cacheAlignments=true, threaded=
                     useKmers; threaded)
     InferenceCache(raws, order, nothing, cacheAlignments,
                    Vector{Union{Nothing,CenterComparisons}}(nothing, n),
-                   Vector{Union{Nothing,Tuple{Int32,Sub}}}(nothing, n))
+                   Vector{Union{Nothing,FinalAlignment}}(nothing, n))
 end
 
 function check_cache!(cache::InferenceCache, d::Derep, o::AlignOptions, cache_alignments::Bool)
@@ -743,6 +755,9 @@ mutable struct Partition
     nalign::Int
     omegaA::Float64
     omegaP::Float64
+    # Scratch of `shuffle!`, reused across calls.
+    compmax::Vector{Comparison}
+    emax::Vector{Float64}
 end
 
 function add_raw!(c::Cluster, b::Partition, r::Int)
@@ -772,7 +787,8 @@ end
 function Partition(raws, reads, prior, omegaA, omegaP)
     n = length(raws)
     b = Partition(raws, reads, prior, zeros(n), fill(-999.0, n), fill(NO_COMPARISON, n),
-                  falses(n), trues(n), Cluster[], sum(reads), 0, omegaA, omegaP)
+                  falses(n), trues(n), Cluster[], sum(reads), 0, omegaA, omegaP,
+                  Vector{Comparison}(undef, n), Vector{Float64}(undef, n))
     c = Cluster()
     c.birth_e = b.total
     for r in 1:n
@@ -805,13 +821,81 @@ function compare_one(b::Partition, o::DadaOptions, center::Int, index::Int,
     compute_lambda(b.raws[index], sub, o.err), Int32(length(sub.pos)), true, sub
 end
 
-"Per-task output of `compare!`: stored comparisons and newly computed substitutions."
+"""
+Per-task output of `compare!`: stored comparisons and the newly computed
+substitutions, in the flat form of `CenterComparisons` (`nsub` per aligned one).
+"""
 struct CompareChunk
     comps::Vector{Comparison}
-    fresh_index::Vector{Int32}
-    fresh_subs::Vector{Union{Nothing,CompactSub}}
+    index::Vector{Int32}
+    aligned::Vector{Bool}
+    nsub::Vector{Int32}
+    pos::Vector{UInt16}
+    trans::Vector{UInt8}
 end
-CompareChunk() = CompareChunk(Comparison[], Int32[], Union{Nothing,CompactSub}[])
+CompareChunk() = CompareChunk(Comparison[], Int32[], Bool[], Int32[], UInt16[], UInt8[])
+
+function record_fresh!(r::CompareChunk, index::Int, sub::Union{Nothing,CompactSub})
+    push!(r.index, Int32(index))
+    push!(r.aligned, sub !== nothing)
+    if sub !== nothing
+        push!(r.nsub, Int32(length(sub.pos)))
+        append!(r.pos, sub.pos); append!(r.trans, sub.trans)
+    end
+    r
+end
+
+"""
+Comparisons with a centre after a `compare!` pass: the cached ones and the
+fresh ones of the tasks (indices disjoint, each list in increasing order),
+merged in index order with a single copy. `nothing` (no cache for this
+centre: comparisons are recomputed) if the substitutions exceed 32-bit offsets.
+"""
+function store_comparisons(cached::Union{Nothing,CenterComparisons}, out::Vector{CompareChunk})
+    nfresh = sum(r -> length(r.index), out; init=0)
+    nfresh == 0 && return cached
+    n0 = cached === nothing ? 0 : length(cached.index)
+    na = (cached === nothing ? 0 : length(cached.start) - 1) + sum(r -> length(r.nsub), out; init=0)
+    ns = (cached === nothing ? 0 : length(cached.pos)) + sum(r -> length(r.pos), out; init=0)
+    ns < typemax(UInt32) || return nothing
+    n = n0 + nfresh
+    index = Vector{Int32}(undef, n); aligned = falses(n)
+    start = Vector{UInt32}(undef, na + 1)
+    pos = Vector{UInt16}(undef, ns); trans = Vector{UInt8}(undef, ns)
+    a = 0; s = 0                  # aligned entries and substitutions written
+    j = 1; aj = 0                 # cached cursor and aligned entries passed
+    c = 1; i = 1; ai = 0; si = 0  # fresh cursor: task, entry, aligned entries, substitutions
+    @inbounds for k in 1:n
+        while c <= length(out) && i > length(out[c].index)
+            c += 1; i = 1; ai = 0; si = 0
+        end
+        if c > length(out) || (j <= n0 && cached.index[j] < out[c].index[i])
+            index[k] = cached.index[j]
+            if cached.aligned[j]
+                aj += 1
+                from = Int(cached.start[aj]); len = Int(cached.start[aj+1]) - from
+                a += 1; start[a] = s + 1; aligned[k] = true
+                copyto!(pos, s + 1, cached.pos, from, len)
+                copyto!(trans, s + 1, cached.trans, from, len)
+                s += len
+            end
+            j += 1
+        else
+            r = out[c]
+            index[k] = r.index[i]
+            if r.aligned[i]
+                ai += 1; len = Int(r.nsub[ai])
+                a += 1; start[a] = s + 1; aligned[k] = true
+                copyto!(pos, s + 1, r.pos, si + 1, len)
+                copyto!(trans, s + 1, r.trans, si + 1, len)
+                s += len; si += len
+            end
+            i += 1
+        end
+    end
+    start[na+1] = s + 1
+    CenterComparisons(index, aligned, start, pos, trans)
+end
 
 """
 Upstream `b_compare_parallel`: compare every raw with the center of cluster `i`.
@@ -827,26 +911,24 @@ function compare!(b::Partition, i::Int, cache::InferenceCache, o::DadaOptions, c
     work(k) = begin
         local scratch = AlignScratch()
         chunk = chunks[k]; result = out[k]
-        # Cursor into the cached, index-ordered substitutions of this centre.
+        # Cursor into the cached, index-ordered comparisons of this centre, and
+        # number of aligned entries before it (to find their substitutions).
         cursor = cached === nothing ? 1 : searchsortedfirst(cached.index, Int32(first(chunk)))
+        rank = cached === nothing ? 0 : count(view(cached.aligned, 1:cursor-1))
         center_reads = b.reads[center]
         for index in chunk
-            known = nothing; hit = false
+            hit = false
             if cached !== nothing
                 while cursor <= length(cached.index) && cached.index[cursor] < index
-                    cursor += 1
+                    rank += cached.aligned[cursor]; cursor += 1
                 end
-                if cursor <= length(cached.index) && cached.index[cursor] == index
-                    hit = true; known = cached.subs[cursor]
-                end
+                hit = cursor <= length(cached.index) && cached.index[cursor] == index
             end
             lambda, hamming, fresh, sub = hit ?
-                compare_cached(b, o, index, center_reads, known) :
+                compare_cached(b, o, index, center_reads, cached, cursor, rank) :
                 compare_one(b, o, center, index, cutoff, scratch)
             0 <= lambda <= 1 || error("Lambda out-of-range error.")
-            if fresh && cache.cache_alignments
-                push!(result.fresh_index, Int32(index)); push!(result.fresh_subs, sub)
-            end
+            fresh && cache.cache_alignments && record_fresh!(result, index, sub)
             if lambda * b.total > b.E_minmax[index]
                 e = lambda * center_reads
                 e > b.E_minmax[index] && (b.E_minmax[index] = e)
@@ -867,29 +949,31 @@ function compare!(b::Partition, i::Int, cache::InferenceCache, o::DadaOptions, c
     for result in out
         append!(c.comps, result.comps)
     end
-    if cache.cache_alignments
-        index = reduce(vcat, (r.fresh_index for r in out); init=Int32[])
-        subs = reduce(vcat, (r.fresh_subs for r in out); init=Union{Nothing,CompactSub}[])
-        cache.compare[center] = cached === nothing ? CenterComparisons(index, subs) :
-                                merge_comparisons(cached, index, subs)
-    end
+    cache.cache_alignments && (cache.compare[center] = store_comparisons(cached, out))
     b
 end
 
-"Comparison from a cached substitution (greedy skips are checked first, as upstream)."
-function compare_cached(b::Partition, o::DadaOptions, index::Int, center_reads::Int, sub)
+"""
+Comparison from the cached entry `k` of a centre, preceded by `rank` aligned
+entries (greedy skips are checked first, as upstream).
+"""
+function compare_cached(b::Partition, o::DadaOptions, index::Int, center_reads::Int,
+                        cached::CenterComparisons, k::Int, rank::Int)
     if o.greedy && (b.reads[index] > center_reads || b.lock[index])
         return 0.0, NULL_HAMMING, false, nothing
     end
-    sub === nothing && return 0.0, NULL_HAMMING, false, nothing
-    compute_lambda(b.raws[index], sub, o.err), Int32(length(sub.pos)), false, sub
+    cached.aligned[k] || return 0.0, NULL_HAMMING, false, nothing
+    from = Int(cached.start[rank+1]); stop = Int(cached.start[rank+2]) - 1
+    lambda = compute_lambda(b.raws[index], view(cached.pos, from:stop),
+                            view(cached.trans, from:stop), o.err)
+    lambda, Int32(stop - from + 1), false, nothing
 end
 
 "Upstream `b_shuffle2`: move raws to the cluster expected to produce the most reads."
 function shuffle!(b::Partition)
     n = length(b.raws)
     first = b.clusters[1].comps
-    compmax = Vector{Comparison}(undef, n); emax = zeros(n)
+    compmax = b.compmax; emax = b.emax  # every entry is set below
     for index in 1:n
         comp = first[index]
         comp.index == index || error("Missing initial comparison")
@@ -1031,9 +1115,9 @@ function final_sub(b::Partition, cache::InferenceCache, o::DadaOptions, center::
     # Each unique has one final centre per run: its slot is written by one task.
     if cache.cache_alignments
         entry = cache.final[r]
-        entry !== nothing && entry[1] == center && return entry[2]
+        entry !== nothing && entry.center == center && return entry
     end
-    sub = sub_new(b.raws[center], b.raws[r], o.align, false, 1.0, scratch)
-    cache.cache_alignments && (cache.final[r] = (Int32(center), sub))
-    sub
+    f = FinalAlignment(center, sub_new(b.raws[center], b.raws[r], o.align, false, 1.0, scratch))
+    cache.cache_alignments && (cache.final[r] = f)
+    f
 end

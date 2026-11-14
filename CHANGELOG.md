@@ -108,6 +108,15 @@ Results on real data differ from DADA2.jl 0.3.0.
   computed only for the uniques kept by the final test (the others do not
   enter the results) and not all held at once. On 19,000 nanopore uniques of
   2.7 kb (two threads) the peak memory fell from 3.7 GB to 2.2 GB.
+- Alignment cache without one object per pair: the comparisons with each
+  centre keep a bit for the uniques screened out by k-mers and their
+  substitutions back to back in two vectors, merged with the new ones in a
+  single copy; final alignments keep only the number of substitutions and the
+  position map when it is not the identity; `shuffle!` reuses its buffers.
+  Same results. On four real AVITI COI samples (260/200 bp, four threads)
+  `learnErrors` + `dada` + `mergePairs` gave identical models, merges and
+  table with a peak memory of 1.7 GB instead of 3.5 GB and 14 % less time;
+  one `learnErrors` call on 94,231 uniques allocated 2.6 GiB instead of 11.8.
 
 ### Documentation and packaging
 

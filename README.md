@@ -187,8 +187,11 @@ data with [benchmark/pipeline_timing.jl](benchmark/pipeline_timing.jl) and
 
 Several threads are used for the comparisons inside `dada`, for samples in
 parallel and for the preparation of the uniques. The alignment cache speeds up
-error learning; `cacheAlignments=false` saves memory. The k-mer counts take
-1 KB per unique sequence. On several nodes, learn the error model once and
+error learning; it keeps 4 bytes and a bit per compared pair of uniques, 4 more
+per aligned pair and 3 per substitution (about 100 MB for 94,000 AVITI uniques
+of 260 bp and 134 centres), and
+`cacheAlignments=false` saves it at the cost of repeating the alignments, as
+R does. The k-mer counts take 1 KB per unique sequence. On several nodes, learn the error model once and
 distribute the per-sample inference through the job scheduler.
 
 ## Development

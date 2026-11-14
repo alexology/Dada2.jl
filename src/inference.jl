@@ -105,11 +105,11 @@ function dada(d::Derep, err::ErrorModel=phredErrors(); omegaA=1e-40, omegaP=1e-4
         counts = partial[k]
         for m in chunks[k]
             center, r = members[m]
-            sub = final_sub(b, cache, o, center, r, scratch)
-            substitutions[r] = nsubs(sub)
+            f = final_sub(b, cache, o, center, r, scratch)
+            substitutions[r] = f.nsubs
             centre = b.raws[center]; raw = b.raws[r]; reads = b.reads[r]
             @inbounds for pos0 in eachindex(centre.seq)
-                pos1 = sub.map[pos0]
+                pos1 = mapped(f, pos0)
                 pos1 == 0 && continue
                 counts[4*(centre.seq[pos0]-1) + raw.seq[pos1], raw.qual[pos1]+1] += reads
             end
@@ -192,10 +192,11 @@ function center_mapping(cache::InferenceCache, c::Int, r::Int)
     o = cache.options
     o === nothing && throw(ArgumentError("Inference cache was not used"))
     entry = cache.final[r]
-    sub = entry !== nothing && entry[1] == c ? entry[2] :
-          sub_new(cache.raws[c], cache.raws[r], o, false, 1.0)
+    f = entry !== nothing && entry.center == c ? entry :
+        FinalAlignment(c, sub_new(cache.raws[c], cache.raws[r], o, false, 1.0))
     mapping = zeros(Int, length(cache.raws[r].seq))
-    for (pos0, pos1) in enumerate(sub.map)
+    for pos0 in eachindex(cache.raws[c].seq)
+        pos1 = mapped(f, pos0)
         pos1 == 0 || (mapping[pos1] = pos0)
     end
     mapping
