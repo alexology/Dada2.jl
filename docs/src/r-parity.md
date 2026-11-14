@@ -23,6 +23,7 @@ All checks use R 4.5.0 and dada2 1.36.0 on Windows, Julia 1.12.2.
 | `isPhiX` | 600 sequences, 4 parameter sets; `test/fixtures/phix.tsv` | identical |
 | Bundled fixture (`sam1F`/`sam1R`) | whole paired-end pipeline | identical final table |
 | Real paired-end COI sample, Element AVITI (292,050 pairs, Q up to 45) | whole pipeline | identical filtered reads, ASVs, merges and final table; error models within 1.3e-14 |
+| Second AVITI COI sample, primers removed (267,525 pairs; `truncLen` 260/200) | whole pipeline (`benchmark/pipeline_timing.{R,jl}`, `pipeline_compare.jl`) | identical filtered reads, ASVs, merges and final table (106 ASVs); error models within 1.6e-14 |
 
 Floating-point values agree to rounding: R's `loess` solves with LINPACK and
 its Poisson tails come from R's Mathlib, while Julia uses LAPACK and

@@ -101,7 +101,8 @@ Results on real data differ from DADA2.jl 0.3.0.
   and one final-alignment slot per unique instead of dictionaries; uniques
   prepared in parallel.
 - On a real paired-end sample (four threads) the whole pipeline took 95 s,
-  against 312 s in R.
+  against 312 s in R; after the alignment-cache changes below, 72 s against
+  309 s on a second AVITI sample (267,525 pairs, identical results).
 - Less memory for long or very diverse reads: mean qualities kept as exact
   integer sums (one byte per base for uniques seen once), ordered k-mers
   compared from the sequences instead of being stored, final alignments

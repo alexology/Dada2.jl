@@ -139,7 +139,9 @@ against R dada2 1.36.0 (R 4.5.0):
   by R scripts in `validation/` and kept in `test/fixtures/`;
 - the whole pipeline on a real paired-end COI sample (292,050 read pairs,
   Element AVITI): identical filtered reads, error models within 1.3e-14,
-  identical ASVs, merged pairs and final table (303 ASVs).
+  identical ASVs, merged pairs and final table (303 ASVs); and on a second
+  AVITI COI sample after primer removal (267,525 pairs, see
+  [Performance](#performance)): identical up to the final table (106 ASVs).
 
 Floating-point results agree to rounding (about 1e-14 for error models): R's
 `loess` uses LINPACK and `ppois` R's own Mathlib, Julia LAPACK and
@@ -161,34 +163,39 @@ describe the current code.
 
 ## Performance
 
-On the real paired-end sample above (Windows, Intel Core i7-9750H, four
-threads; one run each, Julia compilation excluded):
+On a real paired-end COI sample (Element AVITI, 267,525 read pairs after
+primer removal, `truncLen` 260/200, `maxEE` 2; Windows, Intel Core i7-9750H;
+Julia 1.13.3 with four threads, R 4.5.0 with dada2 1.36.0; one run each, Julia
+compilation excluded). dada2 disables multithreading on Windows (it needs
+forking), so R ran on one thread. The two give the same filtered reads, ASVs,
+merged pairs and final table (106 ASVs); error models agree within 1.6e-14.
 
 | Step | R | Julia |
 | --- | ---: | ---: |
-| Filtering | 44 s | 19 s |
-| Error learning | 212 s | 47 s |
-| Dereplication | 5 s | 2 s |
-| Denoising | 38 s | 21 s |
-| Merging | 2 s | 2 s |
-| Chimeras | 10 s | 4 s |
-| **Total** | **312 s** | **95 s** |
+| Filtering | 40 s | 17 s |
+| Error learning | 226 s | 34 s |
+| Dereplication | 4 s | 6 s |
+| Denoising | 36 s | 14 s |
+| Merging | 1 s | 1 s |
+| Chimeras | 1 s | 1 s |
+| **Total** | **309 s** | **72 s** |
 
-The main gains come from keeping alignments across error-learning rounds
-(R recomputes them) and from a vectorized k-mer screen. This is one sample on
-one machine. The first call in a new Julia session also compiles the code
-(tens of seconds), and on small samples with one thread R can be faster (0.51
-s against 0.71 s for 4,152 unique sequences). Repeat the comparison on your
-data with [benchmark/pipeline_timing.jl](https://github.com/alexology/Dada2.jl/blob/main/benchmark/pipeline_timing.jl) and
+An earlier version took 95 s against R's 312 s on the sample of the previous
+section (292,050 pairs). The main gains come from keeping alignments across
+error-learning rounds (R recomputes them) and from a vectorized k-mer screen.
+These are single samples on one machine. The first call in a new Julia session
+also compiles the code (tens of seconds), and on small samples with one thread
+R can be faster (0.51 s against 0.71 s for 4,152 unique sequences). Repeat the
+comparison on your data with [benchmark/pipeline_timing.jl](https://github.com/alexology/Dada2.jl/blob/main/benchmark/pipeline_timing.jl) and
 [benchmark/pipeline_timing.R](https://github.com/alexology/Dada2.jl/blob/main/benchmark/pipeline_timing.R).
 
 Several threads are used for the comparisons inside `dada`, for samples in
 parallel and for the preparation of the uniques. The alignment cache speeds up
 error learning; it keeps 4 bytes and a bit per compared pair of uniques, 4 more
 per aligned pair and 3 per substitution (about 100 MB for 94,000 AVITI uniques
-of 260 bp and 134 centres), and
-`cacheAlignments=false` saves it at the cost of repeating the alignments, as
-R does. The k-mer counts take 1 KB per unique sequence. On several nodes, learn the error model once and
+of 260 bp and 134 centres); `cacheAlignments=false` saves it at the cost of
+repeating the alignments, as R does. The k-mer counts take 1 KB per unique
+sequence. On several nodes, learn the error model once and
 distribute the per-sample inference through the job scheduler.
 
 ## Development
