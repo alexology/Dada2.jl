@@ -1,4 +1,4 @@
-using DADA2
+using Dada2
 
 root = joinpath(@__DIR__,"generated","science")
 output = joinpath(@__DIR__,"scientific_results.tsv")

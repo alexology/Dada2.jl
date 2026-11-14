@@ -1,4 +1,4 @@
-using Test, DADA2, BioSequences, Random
+using Test, Dada2, BioSequences, Random
 
 function fixture(sequences, counts; q=40)
     Derep(sequences, counts, [fill(Float64(q),length(s)) for s in sequences])
@@ -43,14 +43,14 @@ end
         @test_throws ArgumentError filterAndTrim(raw,joinpath(dir,"missing","out.fastq"))
         @test_throws ArgumentError filterAndTrim(joinpath(dir,"none.fastq"),joinpath(dir,"out.fastq"))
         # A rename that fails rolls back the outputs already published
-        t1, t2 = DADA2.temp_output(of), DADA2.temp_output(of)
+        t1, t2 = Dada2.temp_output(of), Dada2.temp_output(of)
         p1, p2 = joinpath(dir,"pub1"), joinpath(dir,"pub2")
         write(p2,"exists")
-        @test_throws Exception DADA2.publish_outputs([t1,t2],[p1,p2])
+        @test_throws Exception Dada2.publish_outputs([t1,t2],[p1,p2])
         @test !isfile(p1) && read(p2,String) == "exists"
         rm.([t2,p2]; force=true)
         # Outputs differing only in letter case are one file where case is ignored
-        if DADA2.case_insensitive(realpath(dir))
+        if Dada2.case_insensitive(realpath(dir))
             @test_throws ArgumentError filterAndTrim(raw,rev,joinpath(dir,"same.fastq"),joinpath(dir,"SAME.fastq"))
             @test_throws ArgumentError filterAndTrim(raw,lowercase(raw))
             @test !isfile(joinpath(dir,"same.fastq"))
@@ -112,7 +112,7 @@ end
             for path in (of,or)
                 reader = FastqReader(path)
                 records = try collect(reader) finally close(reader) end
-                @test DADA2.pair_id.(getfield.(records,:id)) == ["after","good"]
+                @test Dada2.pair_id.(getfield.(records,:id)) == ["after","good"]
                 @test all(r -> length(r.sequence) == 4,records)
             end
         end
@@ -123,21 +123,21 @@ end
     # Expected values from R dada2 1.36.0 fastqFilter.
     r = FastqRecord("r","ACGT",UInt8[0,0,40,40])
     for truncLen in (0,4)
-        f = DADA2.filtered(r,FilterOptions(trimLeft=2,truncLen=truncLen,minLen=1,maxEE=Inf))
+        f = Dada2.filtered(r,FilterOptions(trimLeft=2,truncLen=truncLen,minLen=1,maxEE=Inf))
         @test (f.sequence,f.quality) == ("GT",UInt8[40,40])
     end
     # truncQ is searched only after trimLeft; a low base after it still truncates.
     r = FastqRecord("r","ACGTACGT",UInt8[0,40,40,40,40,2,40,40])
-    @test DADA2.filtered(r,FilterOptions(trimLeft=1,minLen=1,maxEE=Inf)).sequence == "CGTA"
-    @test DADA2.filtered(r,FilterOptions(trimLeft=1,truncLen=5,minLen=1,maxEE=Inf)).sequence == "CGTA"
-    @test DADA2.filtered(r,FilterOptions(trimLeft=1,truncLen=6,minLen=1,maxEE=Inf)) === nothing
+    @test Dada2.filtered(r,FilterOptions(trimLeft=1,minLen=1,maxEE=Inf)).sequence == "CGTA"
+    @test Dada2.filtered(r,FilterOptions(trimLeft=1,truncLen=5,minLen=1,maxEE=Inf)).sequence == "CGTA"
+    @test Dada2.filtered(r,FilterOptions(trimLeft=1,truncLen=6,minLen=1,maxEE=Inf)) === nothing
     # maxLen applies to the raw read, before trimming and truncation.
     good = FastqRecord("r","ACGTACGTAC",fill(UInt8(40),10))
-    @test DADA2.filtered(good,FilterOptions(truncLen=5,maxLen=9,minLen=1)) === nothing
-    @test DADA2.filtered(good,FilterOptions(truncLen=5,maxLen=10,minLen=1)).sequence == "ACGTA"
+    @test Dada2.filtered(good,FilterOptions(truncLen=5,maxLen=9,minLen=1)) === nothing
+    @test Dada2.filtered(good,FilterOptions(truncLen=5,maxLen=10,minLen=1)).sequence == "ACGTA"
     # R ignores a truncLen that does not exceed trimLeft.
-    @test DADA2.filtered(good,FilterOptions(trimLeft=3,truncLen=3,minLen=1)).sequence == "TACGTAC"
-    @test DADA2.filtered(good,FilterOptions(trimLeft=10,minLen=1)) === nothing
+    @test Dada2.filtered(good,FilterOptions(trimLeft=3,truncLen=3,minLen=1)).sequence == "TACGTAC"
+    @test Dada2.filtered(good,FilterOptions(trimLeft=10,minLen=1)) === nothing
     mktempdir() do dir
         f = joinpath(dir,"f.fastq"); rv = joinpath(dir,"r.fastq")
         write(f,"@p/1\nACGT\n+\n!!II\n"); write(rv,"@p/2\nACGT\n+\nIIII\n")
@@ -166,7 +166,7 @@ end
                 foreach(t -> write(t,"@r\nACGT\n+\nIIII\n"),tmps)
                 h = lock_read(tmps[end])
                 try
-                    @test_throws Base.IOError DADA2.publish_outputs(tmps,outs)
+                    @test_throws Base.IOError Dada2.publish_outputs(tmps,outs)
                     @test !any(isfile,outs)
                 finally
                     release(h)
@@ -178,11 +178,11 @@ end
         # A destination that appeared after the path checks is never replaced.
         tmp = joinpath(dir,"tmp"); out = joinpath(dir,"out")
         write(tmp,"new"); write(out,"old")
-        @test_throws ArgumentError DADA2.publish_outputs([tmp],[out])
+        @test_throws ArgumentError Dada2.publish_outputs([tmp],[out])
         @test read(out,String) == "old"
         tmps = [joinpath(dir,"a"),joinpath(dir,"b")]; outs = [joinpath(dir,"oa"),out]
         foreach(t -> write(t,"new"),tmps)
-        @test_throws ArgumentError DADA2.publish_outputs(tmps,outs)
+        @test_throws ArgumentError Dada2.publish_outputs(tmps,outs)
         @test !isfile(outs[1]) && read(out,String) == "old"
     end
 end
@@ -201,8 +201,8 @@ end
     @test alignSequences("ACGT","ACGGT").indels == 1
     @test alignSequences("","AC").score == -16
     @test alignSequences("AC","").score == -16
-    @test DADA2.kmer_distance(DADA2.kmers("AAAAAA"),DADA2.kmers("AAAAAA")) == 0
-    @test DADA2.kmer_distance(DADA2.kmers("AAAAAA"),DADA2.kmers("CCCCCC")) == 1
+    @test Dada2.kmer_distance(Dada2.kmers("AAAAAA"),Dada2.kmers("AAAAAA")) == 0
+    @test Dada2.kmer_distance(Dada2.kmers("AAAAAA"),Dada2.kmers("CCCCCC")) == 1
 end
 
 @testset "Poisson tail and inference" begin
@@ -333,7 +333,7 @@ end
     end
     @test reverseComplement("ACGTRYSWKMBDHVN") == "NBDHVKMWSRYACGT"
     @test reverseComplement(dna"ACGTRYSWKMBDHVN") == dna"NBDHVKMWSRYACGT"
-    @test isempty(DADA2.kmers("AAAANAAAA",5))
+    @test isempty(Dada2.kmers("AAAANAAAA",5))
 end
 
 @testset "Bundled DADA2 paired-end fixture" begin

@@ -1,4 +1,4 @@
-# Error learning — DADA2.jl 0.3.0
+# Error learning — Dada2.jl 0.3.0
 
 > Historical note: this page describes the 0.3.0 learner, which has been
 > removed: `learnErrors` now reproduces R `learnErrors` (see the README); only
@@ -143,10 +143,10 @@ In the indel scenario, the known model describes substitutions only.
 
 ## Results and reproduction
 
-- [Individual measurements](../validation/error_learning_results.tsv)
-- [Means per condition](../validation/error_learning_summary.tsv)
-- [Experimental mock](../validation/error_learning_mock.tsv)
-- [Versions, code and input hashes](../validation/error_learning_metadata.json)
+- [Individual measurements](https://github.com/alexology/Dada2.jl/blob/main/validation/error_learning_results.tsv)
+- [Means per condition](https://github.com/alexology/Dada2.jl/blob/main/validation/error_learning_summary.tsv)
+- [Experimental mock](https://github.com/alexology/Dada2.jl/blob/main/validation/error_learning_mock.tsv)
+- [Versions, code and input hashes](https://github.com/alexology/Dada2.jl/blob/main/validation/error_learning_metadata.json)
 
 With the data and R results already prepared by the scientific validation:
 

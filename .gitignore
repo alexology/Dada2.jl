@@ -5,3 +5,4 @@ benchmark/results.tsv
 validation/generated/
 Manifest.toml
 dist/
+/docs/build/

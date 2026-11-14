@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — first release as Dada2.jl
+
+The package was renamed from DADA2.jl to Dada2.jl and its version restarted
+at 0.1.0 for registration in General; the entries below 0.1.0 refer to the
+unregistered DADA2.jl versions.
 
 Filtering, dereplication, denoising, error learning, pair merging and chimera
 detection are now translations of DADA2 1.36.0 and give R's results for the
-same inputs (details and checks in [docs/r-parity.md](docs/r-parity.md)).
-Results on real data differ from 0.3.0.
+same inputs (details and checks in [docs/src/r-parity.md](docs/src/r-parity.md)).
+Results on real data differ from DADA2.jl 0.3.0.
 
 ### Fidelity to DADA2 R
 
@@ -50,7 +54,7 @@ Results on real data differ from 0.3.0.
 - `benchmark/pipeline_timing.{R,jl}` and `pipeline_compare.jl` run and
   compare the same paired-end pipeline in R and Julia.
 
-### Breaking changes
+### Breaking changes (from DADA2.jl 0.3.0)
 
 - The earlier error learner was removed: `upstream`, `initial`, `tolerance`
   and `smoother` raise an error in `learnErrors`; the direct and linear
@@ -65,6 +69,10 @@ Results on real data differ from 0.3.0.
 
 ### Fixes
 
+- Chimera detection accepts `N` and other IUPAC codes, compared as
+  characters as upstream does, so tables from
+  `mergePairs(...; justConcatenate=true)` can be checked (they were rejected
+  with an `ArgumentError`).
 - `learnErrors` accepts `pool=true` and `pool=:pseudo` as R (pooled uniques;
   pseudo-priors from the second round), instead of failing with a
   `MethodError` (DD13). `qualityMode=:raw` with `pool=true` is rejected.
@@ -101,6 +109,14 @@ Results on real data differ from 0.3.0.
   enter the results) and not all held at once. On 19,000 nanopore uniques of
   2.7 kb (two threads) the peak memory fell from 3.7 GB to 2.2 GB.
 
+### Documentation and packaging
+
+- Documenter site (`docs/make.jl`, guides moved from `docs/` to `docs/src/`,
+  API page) deployed to <https://alexology.github.io/Dada2.jl/>; docstrings
+  for every export.
+- Documentation, TagBot and CompatHelper workflows; `authors` and `Test`
+  compat in `Project.toml`.
+
 ### Input and output
 
 - `FastqReader` and `readFasta` parse with FASTX.jl (new dependency); the
@@ -119,7 +135,7 @@ Results on real data differ from 0.3.0.
 - `readFasta(path; bio=true)` returns compact `LongDNA{4}` values while the
   default string API remains compatible.
 
-## 0.3.0 — 2026-10-10
+## DADA2.jl 0.3.0 — 2026-10-10
 
 - Real-data CLI example for single/paired-end and sample TSV manifests,
   with shared error learning, read tracking, diagnostics and FASTA/TSV exports.
@@ -135,13 +151,13 @@ Results on real data differ from 0.3.0.
 - Independent R smoothing fixtures and scientific calibration comparisons,
   including shared models across five simulated samples and experimental mock.
 
-## 0.2.1 — 2026-10-10
+## DADA2.jl 0.2.1 — 2026-10-10
 
 - Reject reads shortened below `truncLen` by quality trimming, before `trimLeft`,
   matching DADA2 R. Paired filtering rejects the entire pair if either read fails.
 - Add regression tests for quality cutoff boundaries and left trimming.
 
-## 0.2.0 — 2026-10-10
+## DADA2.jl 0.2.0 — 2026-10-10
 
 - Added preliminary scientific validation: public experimental mock community,
   30 simulated conditions, R comparison, raw metrics, protocol and figures.
@@ -156,7 +172,7 @@ Results on real data differ from 0.3.0.
 - Bundled upstream paired-end fixtures, integration tests and offline source archives.
 - GitHub CI, source archive workflow, contribution instructions and release packaging.
 
-## 0.1.0 — 2026-10-10
+## DADA2.jl 0.1.0 — 2026-10-10
 
 - Initial Julia pipeline: FASTQ/gzip, filtering, dereplication, ASV inference,
   error learning, merging, chimera detection, taxonomy and FASTA IO.

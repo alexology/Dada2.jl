@@ -1,9 +1,9 @@
-# Paired-end pipeline in DADA2.jl, timed by step, for comparison with
+# Paired-end pipeline in Dada2.jl, timed by step, for comparison with
 # benchmark/pipeline_timing.R (same settings and outputs). The code is first
 # compiled on the bundled fixture, so that compilation is not timed.
 # Usage: julia --project=. --threads=4 benchmark/pipeline_timing.jl R1.fastq.gz R2.fastq.gz out \
 #          [trimLeftF trimLeftR truncLenF truncLenR maxEE]
-using DADA2
+using Dada2
 
 length(ARGS) >= 3 || error("Usage: pipeline_timing.jl R1 R2 out [trimF trimR truncF truncR maxEE]")
 arg(i, default) = length(ARGS) >= i ? parse(Float64, ARGS[i]) : default
@@ -52,7 +52,7 @@ function pipeline(r1, r2, out, optsF, optsR; save=true)
     print(read(joinpath(out, "summary.txt"), String))
 end
 
-fixtures = joinpath(pkgdir(DADA2), "test", "fixtures")
+fixtures = joinpath(pkgdir(Dada2), "test", "fixtures")
 mktempdir() do dir
     pipeline(joinpath(fixtures, "sam1F.fastq.gz"), joinpath(fixtures, "sam1R.fastq.gz"), dir,
              FilterOptions(truncLen=240, maxEE=2.0), FilterOptions(truncLen=160, maxEE=2.0); save=false)

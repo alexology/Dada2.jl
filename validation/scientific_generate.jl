@@ -1,4 +1,4 @@
-using DADA2, Random
+using Dada2, Random
 
 const SCIENCE_ROOT = joinpath(@__DIR__,"generated","science")
 mkpath(SCIENCE_ROOT)

@@ -1,0 +1,9 @@
+[deps]
+Dada2 = "5ce6b83a-5f93-4b16-931e-4a09a7df1241"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+
+[compat]
+Documenter = "1"
+
+[sources]
+Dada2 = {path = ".."}

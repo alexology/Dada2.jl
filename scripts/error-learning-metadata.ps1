@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$paths = @('Project.toml','src/DADA2.jl','src/inference.jl','src/fastq.jl',
+$paths = @('Project.toml','src/Dada2.jl','src/inference.jl','src/fastq.jl',
     'src/types.jl','src/alignment.jl','src/community.jl','src/taxonomy.jl',
     'validation/error_learning_evaluate.jl','validation/error_learning_mock.jl',
     'validation/error_learning_summary.R','validation/error_smoothing_fixture.jl',

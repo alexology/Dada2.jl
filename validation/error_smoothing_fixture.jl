@@ -1,4 +1,4 @@
-using DADA2
+using Dada2
 
 # Curved log rates, unequal exposures and unobserved tails: no DADA2 inference.
 trans = zeros(Int,16,51)

@@ -1,4 +1,4 @@
-using DADA2, Test
+using Dada2, Test
 
 root = joinpath(@__DIR__,"generated","public")
 f = derepFastq(joinpath(root,"r_filteredF.fastq.gz"))

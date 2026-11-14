@@ -1,4 +1,4 @@
-# DADA2.jl 0.2.1
+# Dada2.jl 0.2.1
 
 A read could pass the initial `truncLen` check, become shorter after quality
 truncation and still be kept. The filter now discards it. For paired-end data,
@@ -18,7 +18,7 @@ Local verification of 10 October 2026, Julia 1.12.2 on Windows:
   qualities match for both mates; lengths are exactly 240 and 160 bases. The
   nine extra pairs kept by 0.2.0 are now removed.
 
-Result: [mock_filter_regression.tsv](../validation/mock_filter_regression.tsv).
+Result: [mock_filter_regression.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/mock_filter_regression.tsv).
 To repeat the comparison, with the public data and the R outputs prepared
 by `scripts/scientific.ps1`:
 

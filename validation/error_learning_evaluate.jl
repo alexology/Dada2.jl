@@ -1,4 +1,4 @@
-using DADA2, Statistics
+using Dada2, Statistics
 
 root = joinpath(@__DIR__,"generated","science")
 modelroot = joinpath(@__DIR__,"generated","error_learning")

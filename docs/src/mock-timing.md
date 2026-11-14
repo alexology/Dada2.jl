@@ -1,12 +1,12 @@
 # Timing on the mock community: Julia versus DADA2 R
 
-> **Historical page.** It describes DADA2.jl 0.3.0, whose denoising, error
+> **Historical page.** It describes Dada2.jl 0.3.0, whose denoising, error
 > learning, merging and chimera detection were independent approximations of
 > DADA2. The current code translates DADA2 1.36.0 and gives R's results: see
 > [r-parity.md](r-parity.md). The scripts cited here need commit `baad0fd`.
 
 **The complete Julia pipeline is slower than R on this sample.**
-The local comparison of 10 October 2026 uses Julia 1.12.2, DADA2.jl 0.3.0,
+The local comparison of 10 October 2026 uses Julia 1.12.2, Dada2.jl 0.3.0,
 R 4.5.0 and DADA2 R 1.36.0, on Windows with an Intel Core i7-9750H, 6 cores and
 12 logical processors. The processes are run sequentially.
 
@@ -116,9 +116,9 @@ R emits deprecation warnings for `S4Vectors::anyMissing`, kept in the files
 
 ## Data and reproduction
 
-- [All measurements](../benchmark/mock_timing_results.tsv)
-- [Summary per stage](../benchmark/mock_timing_summary.tsv)
-- [Environment and input/code hashes](../benchmark/mock_timing_metadata.json)
+- [All measurements](https://github.com/alexology/Dada2.jl/blob/main/benchmark/mock_timing_results.tsv)
+- [Summary per stage](https://github.com/alexology/Dada2.jl/blob/main/benchmark/mock_timing_summary.tsv)
+- [Environment and input/code hashes](https://github.com/alexology/Dada2.jl/blob/main/benchmark/mock_timing_metadata.json)
 
 With the public inputs and the R models from the validation already present:
 

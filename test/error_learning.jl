@@ -8,28 +8,28 @@ end
     trans = fixture_matrix(joinpath(root,"error_transitions.tsv"),Int)
     reference = fixture_matrix(joinpath(root,"error_loess_direct.tsv"),Float64)
     initial = phredErrors(maxQ=50)
-    fitted = DADA2.fitted_errors(trans,initial;smoother=:direct)
+    fitted = Dada2.fitted_errors(trans,initial;smoother=:direct)
     @test fitted.rates ≈ reference rtol=1e-10 atol=1e-13
     # Default: DADA2 loessErrfun on R's interpolated surface (fixture: 15 digits).
     interpolated = fixture_matrix(joinpath(root,"error_loess_r.tsv"),Float64)
-    @test DADA2.fitted_errors(trans,initial).rates ≈ interpolated rtol=1e-12
-    @test DADA2.r_loess_errors(trans,nothing).rates ≈ interpolated rtol=1e-12
-    @test_throws ArgumentError DADA2.r_loess_errors(zeros(Int,16,51),nothing)
+    @test Dada2.fitted_errors(trans,initial).rates ≈ interpolated rtol=1e-12
+    @test Dada2.r_loess_errors(trans,nothing).rates ≈ interpolated rtol=1e-12
+    @test_throws ArgumentError Dada2.r_loess_errors(zeros(Int,16,51),nothing)
     @test fitted.rates[:,1:10] == repeat(fitted.rates[:,11:11],1,10)
     @test fitted.rates[:,42:51] == repeat(fitted.rates[:,41:41],1,10)
     @test all(isfinite,fitted.rates)
-    @test DADA2.fitted_errors(zeros(Int,16,51),initial).rates == initial.rates
-    @test_throws ArgumentError DADA2.fitted_errors(trans,initial;span=NaN)
-    @test_throws ArgumentError DADA2.fitted_errors(trans,initial;smoother=:unknown)
+    @test Dada2.fitted_errors(zeros(Int,16,51),initial).rates == initial.rates
+    @test_throws ArgumentError Dada2.fitted_errors(trans,initial;span=NaN)
+    @test_throws ArgumentError Dada2.fitted_errors(trans,initial;smoother=:unknown)
     sparse = zeros(Int,16,51)
     sparse[1,31] = 10000; sparse[2,31] = 10
-    one = DADA2.fitted_errors(sparse,initial)
+    one = Dada2.fitted_errors(sparse,initial)
     @test one.rates[2,:] ≈ fill(11/10010,51)
     @test one.rates[5:16,:] == initial.rates[5:16,:]
     sparse[1,41] = 20000; sparse[2,41] = 5
-    @test all(isfinite,DADA2.fitted_errors(sparse,initial).rates)
-    @test DADA2.fitted_errors(sparse,initial).rates[2,36] ≈ sqrt((11/10010)*(6/20005))
-    @test all(isfinite,DADA2.fitted_errors(sparse,initial;span=0.01).rates)
+    @test all(isfinite,Dada2.fitted_errors(sparse,initial).rates)
+    @test Dada2.fitted_errors(sparse,initial).rates[2,36] ≈ sqrt((11/10010)*(6/20005))
+    @test all(isfinite,Dada2.fitted_errors(sparse,initial;span=0.01).rates)
     # Learning follows R learnErrors (parity in test_core.jl); here the
     # counting modes and options, on simulated reads without indels.
     files = [joinpath(root,"learn","sample$i.fastq.gz") for i in 1:3]

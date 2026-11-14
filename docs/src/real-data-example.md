@@ -1,6 +1,6 @@
-# Trying DADA2.jl on real data
+# Trying Dada2.jl on real data
 
-The script [examples/real_data.jl](../examples/real_data.jl) reads single-end
+The script [examples/real_data.jl](https://github.com/alexology/Dada2.jl/blob/main/examples/real_data.jl) reads single-end
 or paired-end FASTQ files, plain or gzip, with Phred+33 qualities. Run the
 commands from the package directory. Quote paths that contain spaces.
 

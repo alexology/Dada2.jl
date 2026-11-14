@@ -1,6 +1,6 @@
-# Preliminary scientific validation — DADA2.jl 0.2.0
+# Preliminary scientific validation — Dada2.jl 0.2.0
 
-> **Historical page.** It describes DADA2.jl 0.2.0, whose denoising, error
+> **Historical page.** It describes Dada2.jl 0.2.0, whose denoising, error
 > learning, merging and chimera detection were independent approximations of
 > DADA2. The current code translates DADA2 1.36.0 and gives R's results: see
 > [r-parity.md](r-parity.md). The scripts cited here need commit `baad0fd`.
@@ -12,7 +12,7 @@ Experiments run on 10 October 2026 on Windows with Julia 1.12.2, four threads,
 R 4.5.0 and DADA2 R 1.36.0. The denoiser code was unchanged during the
 experiments: only scripts and reports were added.
 The identity of the seven source files with the 0.2.0 archive is verified via
-SHA-256 in [source_integrity.tsv](../validation/source_integrity.tsv).
+SHA-256 in [source_integrity.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/source_integrity.tsv).
 
 **Conclusion:** promising results on an experimental mock community, but
 insufficient sensitivity for some rare variants and differences from R.
@@ -115,12 +115,12 @@ The vertical segments show the observed range of the five replicates,
 
 ## Reproducibility
 
-Individual results: [scientific_results.tsv](../validation/scientific_results.tsv).
-Means/ranges: [scientific_summary.tsv](../validation/scientific_summary.tsv).
-Real mock: [mock_results.tsv](../validation/mock_results.tsv).
-Filter audit: [mock_filter_audit.tsv](../validation/mock_filter_audit.tsv).
+Individual results: [scientific_results.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/scientific_results.tsv).
+Means/ranges: [scientific_summary.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/scientific_summary.tsv).
+Real mock: [mock_results.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/mock_results.tsv).
+Filter audit: [mock_filter_audit.tsv](https://github.com/alexology/Dada2.jl/blob/main/validation/mock_filter_audit.tsv).
 Versions and checksums of sources and inputs:
-[scientific_metadata.json](../validation/scientific_metadata.json).
+[scientific_metadata.json](https://github.com/alexology/Dada2.jl/blob/main/validation/scientific_metadata.json).
 
 DADA2 must be installed in R; the plots use only standard R graphics. From this
 directory on Windows:

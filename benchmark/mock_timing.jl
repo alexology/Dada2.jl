@@ -1,5 +1,5 @@
 const SCRIPT_START = time_ns()
-using DADA2, LinearAlgebra
+using Dada2, LinearAlgebra
 BLAS.set_num_threads(1)
 const LOAD_SECONDS = (time_ns()-SCRIPT_START)/1e9
 

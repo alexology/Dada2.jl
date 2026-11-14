@@ -42,6 +42,13 @@ function write_record(io::IO, r::FastqRecord)
     write(io, UInt8(10))
 end
 const PHRED_PROB = [10.0^(-q/10) for q in 0:93]
+"""
+    expectedErrors(quality)
+    expectedErrors(record::FastqRecord)
+
+Expected number of errors of a read: the sum of `10^(-q/10)` over its Phred
+scores.
+"""
 expectedErrors(q::AbstractVector{<:Integer}) = sum(x -> PHRED_PROB[Int(x)+1], q; init=0.0)
 expectedErrors(r::FastqRecord) = expectedErrors(r.quality)
 function check_options(o::FilterOptions)
@@ -95,6 +102,16 @@ function check_paths(inputs, outputs)
     any(p -> p in ins, outs) && throw(ArgumentError("Output would overwrite input"))
     any(isfile, outputs) && throw(ArgumentError("Output already exists"))
 end
+"""
+    filterAndTrim(input, output; options=FilterOptions())
+    filterAndTrim(forward, reverse, outF, outR; optionsF=FilterOptions(), optionsR=FilterOptions())
+
+Port of R `filterAndTrim`: filter and trim reads with `FilterOptions` and
+write the passing ones (gzip if the output name ends in `.gz`). Paired files
+must list reads in the same order with matching identifiers; a pair is kept
+only if both reads pass. Outputs are never overwritten. Returns
+`FilterStats`.
+"""
 function filterAndTrim(input::AbstractString, output::AbstractString; options=FilterOptions())
     check_options(options)
     check_paths([input], [output])
@@ -266,6 +283,14 @@ function dereplicate(records; keepmap=true, n=1_000_000)
     finish(builder)
 end
 
+"""
+    derepFastq(path; keepmap=true, n=1_000_000)
+
+Port of R `derepFastq`: unique sequences of a FASTQ file (plain or gzip) with
+counts and mean qualities, in R's order (decreasing abundance, then by block
+of `n` reads of first appearance, then sequence). `keepmap` keeps the
+read-to-unique map, which `mergePairs` needs. Returns a `Derep`.
+"""
 function derepFastq(path::AbstractString; keepmap=true, n=1_000_000)
     reader = FastqReader(path)
     try
@@ -274,6 +299,11 @@ function derepFastq(path::AbstractString; keepmap=true, n=1_000_000)
         close(reader)
     end
 end
+"""
+    reverseComplement(sequence)
+
+Reverse complement of a DNA sequence; IUPAC codes are complemented.
+"""
 function reverseComplement(s::AbstractString)
     bytes = codeunits(validated_dna(s; iupac=true))
     source = codeunits("ACGTRYSWKMBDHVN"); target = codeunits("TGCAYRSWMKVHDBN")

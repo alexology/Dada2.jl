@@ -1,4 +1,4 @@
-using DADA2
+using Dada2
 root = joinpath(@__DIR__,"generated","public")
 function paired_records(f,r)
     records = Dict{String,Tuple{FastqRecord,FastqRecord}}()

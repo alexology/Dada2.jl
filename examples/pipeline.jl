@@ -1,4 +1,4 @@
-using DADA2
+using Dada2
 
 # Run: julia --project=. --threads=auto examples/pipeline.jl reads.fastq output_directory
 length(ARGS) == 2 || error("Usage: pipeline.jl reads.fastq output_directory")

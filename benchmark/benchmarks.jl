@@ -1,4 +1,4 @@
-using DADA2, Random
+using Dada2, Random
 
 function dense_alignment_score(a,b)
     scores = zeros(Int,length(a)+1,length(b)+1)

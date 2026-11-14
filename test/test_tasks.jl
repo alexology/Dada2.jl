@@ -24,16 +24,16 @@ end
             results = dada(records; threaded = false)
             path = joinpath(dir, "good.fastq")
             write(path, "@one\nTGCA\n+\n++++\n@two\nTGCA\n+\n++++\n")
-            sources = [DADA2.ErrorTrainingSource(joinpath(dir, "missing.fastq"), 2, 20),
-                       DADA2.ErrorTrainingSource(path, 2, 20)]
+            sources = [Dada2.ErrorTrainingSource(joinpath(dir, "missing.fastq"), 2, 20),
+                       Dada2.ErrorTrainingSource(path, 2, 20)]
             for raw in (false, true)
                 gated = GatedSamples(records, Channel{Int}(2),
                                      [Channel{Nothing}(1) for _ in 1:2],
                                      Union{Nothing,Task}[nothing, nothing])
-                caches = DADA2.InferenceCache.(records)
+                caches = Dada2.InferenceCache.(records)
                 caller = @async try
                     if raw
-                        DADA2.raw_transitions!(zeros(Int, 16, 94), gated, results, sources, caches)
+                        Dada2.raw_transitions!(zeros(Int, 16, 94), gated, results, sources, caches)
                     else
                         dada(gated, phredErrors(maxQ = 20); threaded = true)
                     end

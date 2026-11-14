@@ -1,10 +1,19 @@
-module DADA2
+"""
+    Dada2
 
-using CodecZlib
+Julia translation of the DADA2 1.36.0 amplicon pipeline: `filterAndTrim`,
+`derepFastq`, `learnErrors`, `dada`, `mergePairs`, `makeSequenceTable` and
+`removeBimeraDenovo` give the results of R dada2 for the same inputs and
+options. Taxonomic assignment (`assignTaxonomy`, `addSpecies`) is an
+independent implementation.
+"""
+module Dada2
+
+using CodecZlib: GzipCompressorStream, GzipDecompressorStream
 import BioSequences
 import FASTX
 using Distributions: Poisson, ccdf, logccdf
-using Random
+using Random: MersenneTwister
 using LinearAlgebra: pinv, qr, svd, dot
 
 export FastqRecord, FastqReader, Derep, ErrorModel, ErrorLearningResult, DadaResult, SequenceTable,

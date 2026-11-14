@@ -1,4 +1,7 @@
-# DADA2.jl
+# Dada2.jl
+
+[![CI](https://github.com/alexology/Dada2.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/alexology/Dada2.jl/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://alexology.github.io/Dada2.jl/dev/)
 
 Native Julia implementation of the [DADA2](https://github.com/benjjneb/dada2)
 pipeline for amplicon sequence variants (ASVs): filtering, error learning,
@@ -8,7 +11,8 @@ The denoising core, error learning, pair merging and chimera detection are
 translations of the DADA2 1.36.0 R/C++ code. For the same inputs and options
 they give the same results as R (see [Fidelity to DADA2 R](#fidelity-to-dada2-r)).
 Taxonomic assignment is an independent implementation, not validated against
-R. Version **0.3.0** plus unreleased changes ([CHANGELOG](CHANGELOG.md)).
+R. Version **0.1.0** ([CHANGELOG](CHANGELOG.md)); the package was called
+DADA2.jl up to its unregistered version 0.3.0.
 
 This package is part of an experimental effort to use AI to port
 bioinformatics and quantitative ecology packages to Julia, with the goal of
@@ -23,7 +27,7 @@ GitHub (Julia ≥ 1.10; verified locally with Julia 1.12.2 on Windows):
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/alexology/DADA2.jl")
+Pkg.add(url="https://github.com/alexology/Dada2.jl")
 ```
 
 Start Julia with several threads (`julia --threads=4`, or `auto`) to use them.
@@ -31,7 +35,7 @@ Start Julia with several threads (`julia --threads=4`, or `auto`) to use them.
 ## Paired-end pipeline
 
 ```julia
-using DADA2
+using Dada2
 
 stats = filterAndTrim("R1.fastq.gz", "R2.fastq.gz", "F.fastq.gz", "R.fastq.gz";
     optionsF=FilterOptions(trimLeft=20, truncLen=240, maxEE=2.0),
@@ -56,7 +60,7 @@ Output files are never overwritten.
 For single-end data, use `filterAndTrim(input, output; options=...)` and build
 the table from the `dada` results. [examples/real_data.jl](examples/real_data.jl)
 runs the whole pipeline on one or many samples from the command line
-([instructions](docs/real-data-example.md)).
+([instructions](docs/src/real-data-example.md)).
 
 ## Main functions
 
@@ -143,7 +147,7 @@ against R dada2 1.36.0 (R 4.5.0):
 Floating-point results agree to rounding (about 1e-14 for error models): R's
 `loess` uses LINPACK and `ppois` R's own Mathlib, Julia LAPACK and
 Distributions.jl. Deliberate differences and what is missing are listed in
-[docs/r-parity.md](docs/r-parity.md), with the commands to repeat the checks.
+[docs/src/r-parity.md](docs/src/r-parity.md), with the commands to repeat the checks.
 In short:
 
 - sequences above about 6,500 bases are aligned with 32-bit scores, where
@@ -154,7 +158,7 @@ In short:
   PacBio mode, `collapseNoMismatch`, plots and some other helpers;
   taxonomic assignment is not R's RDP implementation.
 
-A [preliminary scientific validation](docs/scientific-validation.md) of
+A [preliminary scientific validation](docs/src/scientific-validation.md) of
 version 0.2.0 compared an earlier, independent algorithm with R; it does not
 describe the current code.
 
@@ -192,6 +196,14 @@ distribute the per-sample inference through the job scheduler.
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. --threads=4 test/runtests.jl
+```
+
+The documentation (<https://alexology.github.io/Dada2.jl/dev/>) is built with
+Documenter from `docs/src`:
+
+```sh
+julia --project=docs -e "using Pkg; Pkg.instantiate()"
+julia --project=docs docs/make.jl
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the R comparisons that changes to

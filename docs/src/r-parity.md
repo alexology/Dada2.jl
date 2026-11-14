@@ -1,6 +1,6 @@
 # Fidelity to DADA2 R
 
-DADA2.jl translates the R and C++ code of DADA2 1.36.0 (upstream commit
+Dada2.jl translates the R and C++ code of DADA2 1.36.0 (upstream commit
 `b61fe2e90115be08e78a01a16af89fd21402ca42`) for filtering, dereplication,
 denoising, error learning, pair merging and chimera detection. Iteration
 order, tie-breaking and the order of floating-point operations follow

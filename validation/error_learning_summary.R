@@ -5,7 +5,7 @@ metrics <- c("substitution_l1","log10_rmse","predicted_error_rate","true_error_r
 summary <- aggregate(data[metrics],data[c("scenario","method")],
                      function(x) if(all(is.na(x))) NA_real_ else mean(x,na.rm=TRUE))
 write.table(summary,file.path("validation","error_learning_summary.tsv"),sep="\t",quote=FALSE,row.names=FALSE)
-directory <- file.path("docs","figures")
+directory <- file.path("docs","src","figures")
 dir.create(directory,showWarnings=FALSE)
 draw <- function() {
   par(mfrow=c(1,2),mar=c(7,4.5,3,1))

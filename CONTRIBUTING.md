@@ -1,7 +1,7 @@
 # Contributing
 
-DADA2.jl translates DADA2 1.36.0: for the same inputs and options it must give
-R's results. Read [docs/r-parity.md](docs/r-parity.md) before changing
+Dada2.jl translates DADA2 1.36.0: for the same inputs and options it must give
+R's results. Read [docs/src/r-parity.md](docs/src/r-parity.md) before changing
 filtering, dereplication, denoising, error learning, merging or chimera
 detection.
 
@@ -19,7 +19,7 @@ julia --project=. --threads=4 test/runtests.jl
 - Keep upstream's iteration order, tie-breaking and order of floating-point
   operations where they can change a result; the tests compare exact ASVs,
   maps and transition counts with R.
-- A deliberate difference from R must be documented in `docs/r-parity.md`
+- A deliberate difference from R must be documented in `docs/src/r-parity.md`
   and the CHANGELOG, with a test showing it.
 - To extend the R comparisons, change the generators in `validation/`
   (`core_reference.R`, `learn_reference.R`, `pipeline_reference.R`,
@@ -46,7 +46,7 @@ that reproduces the problem, with the complete exception and stack trace.
 On Windows use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1`
 (the policy option only applies to that process); on Linux/macOS with
 PowerShell installed use `pwsh -File scripts/package.ps1`. The script produces
-`dist/DADA2.jl-<version>.zip` and its SHA-256 checksum and refuses to replace
+`dist/Dada2.jl-<version>.zip` and its SHA-256 checksum and refuses to replace
 an existing archive. Archives exclude the local Manifest, upstream checkout,
 generated validation results, Git metadata and previous archives.
 

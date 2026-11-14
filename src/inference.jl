@@ -1,3 +1,10 @@
+"""
+    phredErrors(; maxQ=93)
+
+Theoretical error model from the Phred scale: error probability
+`min(0.75, 10^(-q/10))`, split evenly among the three other bases. For tests;
+not calibrated to any instrument.
+"""
 function phredErrors(; maxQ=93)
     0 <= maxQ <= 93 || throw(ArgumentError("maxQ must be in 0:93"))
     rates = zeros(16, maxQ+1)
@@ -16,6 +23,13 @@ function abundance_logp(reads::Int, expected::Float64; prior=false)
     prior || (lp -= log(-expm1(-expected)))
     min(0.0, lp)
 end
+"""
+    abundancePvalue(reads, expected; prior=false)
+
+Abundance p-value of DADA2: probability of at least `reads` reads under a
+Poisson with mean `expected`, conditioned on at least one read unless the
+sequence is a `prior`.
+"""
 abundancePvalue(reads::Integer, expected::Real; prior=false) = exp(abundance_logp(Int(reads), Float64(expected); prior))
 
 """
@@ -175,10 +189,11 @@ end
 
 "Query position → center position (0 for an insertion), from processing indices."
 function center_mapping(cache::InferenceCache, c::Int, r::Int)
-    cache.options === nothing && throw(ArgumentError("Inference cache was not used"))
+    o = cache.options
+    o === nothing && throw(ArgumentError("Inference cache was not used"))
     entry = cache.final[r]
     sub = entry !== nothing && entry[1] == c ? entry[2] :
-          sub_new(cache.raws[c], cache.raws[r], cache.options, false, 1.0)
+          sub_new(cache.raws[c], cache.raws[r], o, false, 1.0)
     mapping = zeros(Int, length(cache.raws[r].seq))
     for (pos0, pos1) in enumerate(sub.map)
         pos1 == 0 || (mapping[pos1] = pos0)
@@ -434,6 +449,20 @@ function direct_fitted_errors(trans::Matrix{Int}, fallback::ErrorModel; span=0.7
     ErrorModel(rates)
 end
 
+"""
+Result of `learnErrors`.
+
+- `errors`: the estimated `ErrorModel`;
+- `history`: per round, the largest absolute change of log error rates;
+- `converged`: whether a model repeated exactly before `maxIter` rounds (R's
+  stopping rule); `iterations`: rounds run;
+- `transitions`: substitution counts of the last round (R `\$trans`);
+- `inference_converged`: whether `dada` converged in the last round;
+- `quality_mode`: `:mean` (R) or `:raw`;
+- `training_reads`, `training_bases`: data used, after the `nbases` budget.
+
+`dada(derep, result)` accepts it in place of an `ErrorModel`.
+"""
 struct ErrorLearningResult
     errors::ErrorModel
     history::Vector{Float64}
@@ -523,20 +552,20 @@ end
 
 # R `dada(..., selfConsist=TRUE)` as called by `learnErrors`. With
 # `rawsources`, transitions are recounted at the original read qualities.
-function learn_errors_upstream(samples::AbstractVector{Derep}; maxIter=10, span=0.75, omegaC=0.0,
+function learn_errors_upstream(input::AbstractVector{Derep}; maxIter=10, span=0.75, omegaC=0.0,
                                threaded=true, cacheAlignments=true, useKmers=true,
                                rawsources=nothing, rawqmax=nothing, pool=false, priors=String[],
                                pseudoPrevalence=2, pseudoAbundance=Inf, kwargs...)
-    !isempty(samples) && all(s -> !isempty(s.counts), samples) ||
+    !isempty(input) && all(s -> !isempty(s.counts), input) ||
         throw(ArgumentError("Cannot learn from empty samples"))
     maxIter >= 1 && isfinite(span) && 0 < span <= 1 || throw(ArgumentError("Invalid learning options"))
     haskey(kwargs, :maxClusters) && throw(ArgumentError("maxClusters is set by error learning"))
     pool in (false, true, :pseudo) || throw(ArgumentError("pool must be false, true or :pseudo"))
-    length(samples) <= 1 && (pool = false)  # as R, a single sample is never pooled
-    if pool === true
-        rawsources === nothing || throw(ArgumentError("qualityMode=:raw cannot be combined with pool=true"))
-        samples = [first(pool_dereps(samples))]  # R learns on the pooled uniques
-    end
+    length(input) <= 1 && (pool = false)  # as R, a single sample is never pooled
+    pool === true && rawsources !== nothing &&
+        throw(ArgumentError("qualityMode=:raw cannot be combined with pool=true"))
+    # R learns on the pooled uniques.
+    samples = pool === true ? [first(pool_dereps(input))] : input
     pseudo = pool === :pseudo
     pseudo && pseudo_priors(DadaResult[], pseudoPrevalence, pseudoAbundance)  # validate early
     caches = [InferenceCache(sample; useKmers, cacheAlignments, threaded) for sample in samples]
@@ -550,10 +579,10 @@ function learn_errors_upstream(samples::AbstractVector{Derep}; maxIter=10, span=
     function round_trans(errs, maxClusters, round_priors)
         results = dada_each(samples, errs; omegaC, threaded, _caches=caches, maxClusters, useKmers,
                             cacheAlignments, priors=round_priors, kwargs...)
-        converged = all(r -> r.converged, results)
-        rawsources === nothing && return accumulate_transitions(results), converged, results
-        trans = zeros(Int, 16, maximum(e -> size(e.rates, 2), errs))
-        raw_transitions!(trans, samples, results, rawsources, caches; threaded), converged, results
+        all_converged = all(r -> r.converged, results)
+        rawsources === nothing && return accumulate_transitions(results), all_converged, results
+        counts = zeros(Int, 16, maximum(e -> size(e.rates, 2), errs))
+        raw_transitions!(counts, samples, results, rawsources, caches; threaded), all_converged, results
     end
     # Initialisation: maximal error rates and a single partition per sample.
     initial = [ErrorModel(ones(16, max(41, q + 1)), Val(:unchecked)) for q in qmax]

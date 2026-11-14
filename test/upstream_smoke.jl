@@ -1,4 +1,4 @@
-using DADA2, Test
+using Dada2, Test
 
 # Optional integration check against the pinned upstream FASTQ fixtures.
 root = joinpath(@__DIR__,"fixtures")

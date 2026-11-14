@@ -113,6 +113,13 @@ struct SpeciesModel
     postings::Dict{UInt32,Vector{Int}}
     k::Int
 end
+"""
+    trainSpecies(reference; k=8)
+
+Index a species FASTA for `addSpecies`. Headers must be
+`accession Genus species`; identical reference sequences keep all their
+species. `k` is the seed length used to find fragments.
+"""
 function trainSpecies(reference::AbstractString; k=8)
     1 <= k <= 15 || throw(ArgumentError("Invalid species k"))
     fasta = readFasta(reference); lookup = Dict{String,Set{String}}()
@@ -130,7 +137,7 @@ function trainSpecies(reference::AbstractString; k=8)
     SpeciesModel(references,[lookup[s] for s in references],postings,k)
 end
 
-function species_matches(query,model::SpeciesModel)
+function species_matches(query::AbstractString,model::SpeciesModel)
     words = unique(kmers(query,model.k))
     candidates = eachindex(model.references)
     if !isempty(words)
@@ -147,7 +154,8 @@ end
 "Exact full or fragment species matching; ambiguous species are missing by default."
 function addSpecies(sequences::AbstractVector{<:DNAInput}, model::SpeciesModel; allowMultiple=false, tryRC=true)
     result = Vector{Union{Missing,String}}(missing,length(sequences))
-    for (i,s) in enumerate(validated_dna.(sequences))
+    for (i,seq) in enumerate(sequences)
+        s::String = validated_dna(seq)
         isempty(s) && throw(ArgumentError("Empty species query"))
         matches = species_matches(s,model)
         tryRC && union!(matches,species_matches(reverseComplement(s),model))

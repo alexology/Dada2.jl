@@ -154,5 +154,17 @@ for(mode in c("independent", "pooled", "pseudo")) {
               row.names=FALSE, col.names=FALSE)
   writeLines(as.character(length(e$err_in)), file.path(out, paste0("learn_", mode, "_rounds.txt")))
 }
+# --- Chimeras of sequences joined with ten N (as justConcatenate) ------------
+tabN <- tab
+colnames(tabN) <- paste0(substr(colnames(tab), 1, 75), "NNNNNNNNNN", substring(colnames(tab), 76))
+flagsN <- data.frame(
+  consensus = isBimeraDenovoTable(tabN, multithread=FALSE),
+  consensus_oneoff = isBimeraDenovoTable(tabN, allowOneOff=TRUE, multithread=FALSE),
+  pooled = isBimeraDenovo(tabN, multithread=FALSE))
+write.table(flagsN, file.path(out, "chimera_flags_N.tsv"), sep="\t", row.names=FALSE, quote=FALSE)
+mc <- mergePairs(fF, dF, fR, dR, justConcatenate=TRUE)
+stc <- removeBimeraDenovo(makeSequenceTable(mc), method="consensus", multithread=FALSE)
+write.table(data.frame(sequence=colnames(stc), abundance=as.integer(stc[1,])),
+            file.path(out, "concat_nochim.tsv"), sep="\t", row.names=FALSE, quote=FALSE)
 writeLines(c(paste("R", getRversion()), paste("dada2", packageVersion("dada2"))),
            file.path(out, "versions.txt"))

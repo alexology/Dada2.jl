@@ -1,4 +1,4 @@
-using DADA2, Dates, TOML
+using Dada2, Dates, TOML
 
 const DEFAULTS = Dict(
     "forward"=>"", "reverse"=>"", "samples"=>"", "sample"=>"sample1", "out"=>"",
@@ -9,7 +9,7 @@ const DEFAULTS = Dict(
 
 function usage()
     println("""
-    Analysis of real FASTQ files with DADA2.jl (Phred+33; plain or gzip).
+    Analysis of real FASTQ files with Dada2.jl (Phred+33; plain or gzip).
 
     julia --project=. --threads=4 examples/real_data.jl --forward F.fastq.gz --out results
     julia --project=. --threads=4 examples/real_data.jl --forward F.fastq.gz --reverse R.fastq.gz --out results --trunc-f 240 --trunc-r 160
@@ -222,7 +222,7 @@ function main(args)
                 sum(lengthtable.counts[i,:]),sum(clean.counts[i,:]),count(>(0),clean.counts[i,:]),t.converged),'\t'))
         end
     end
-    metadata = Dict("package_version"=>string(pkgversion(DADA2)),"julia_version"=>string(VERSION),
+    metadata = Dict("package_version"=>string(pkgversion(Dada2)),"julia_version"=>string(VERSION),
         "threads"=>Threads.nthreads(),"completed_utc"=>string(now(UTC)),"mode"=>paired ? "paired" : "single",
         "arguments"=>args,"options"=>config,
         "learning_forward_converged"=>ef.converged,"learning_forward_iterations"=>ef.iterations,

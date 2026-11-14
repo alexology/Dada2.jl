@@ -41,6 +41,12 @@ function validated_dna(s::AbstractString; ambiguous=false, iupac=false)
 end
 validated_dna(s::BioSequences.NucSeq;kwargs...)=validated_dna(String(s);kwargs...)
 
+"""
+    FastqRecord(id, sequence, quality)
+
+One FASTQ read: identifier, sequence (A/C/G/T/N) and Phred scores in `0:93`,
+one per base.
+"""
 struct FastqRecord
     id::String
     sequence::String
@@ -149,6 +155,19 @@ function select_clustering(t::ClusteringTable, rows::AbstractVector{Int}, index:
         t.birth_qave[rows]))
 end
 
+"""
+Result of `dada` for one sample.
+
+- `sequences`, `counts`: ASVs by decreasing abundance (R keeps the order of
+  discovery) and their reads;
+- `assignments[i]`: ASV of unique sequence `i` of `derep`, zero if the unique
+  was not corrected by the final test;
+- `derep`: the dereplicated sample;
+- `transitions`: 16 × qualities substitution counts (R `\$trans`);
+- `errors`: the error model used; `converged`: whether inference converged;
+- `comparisons`: alignments computed; `rejected`: reads not assigned to an ASV;
+- `clustering`: R's `\$clustering` diagnostics, in the order of `sequences`.
+"""
 struct DadaResult
     sequences::Vector{String}
     counts::Vector{Int}
@@ -162,6 +181,13 @@ struct DadaResult
     clustering::ClusteringTable
 end
 
+"""
+    SequenceTable(samples, sequences, counts)
+
+Samples × sequences abundance table (R `makeSequenceTable`): `counts[i, j]`
+reads of `sequences[j]` in `samples[i]`. Names and sequences must be unique,
+counts non-negative.
+"""
 struct SequenceTable
     samples::Vector{String}
     sequences::Vector{String}
@@ -198,6 +224,17 @@ MergeResult(sequences, counts, accepted, rejected) =
     MergeResult(sequences, counts, accepted, rejected,
                 MergeTable((String[], Int[], Int[], Int[], Int[], Int[], Int[], Union{Missing,Int}[], Bool[])))
 
+"""
+    FilterOptions(; trimLeft=0, truncLen=0, truncQ=2, maxN=0, maxEE=2.0,
+                  minLen=20, maxLen=typemax(Int), rmPhix=true)
+
+Read filters of R `filterAndTrim`, applied in R's order: discard raw reads
+longer than `maxLen`, remove the first `trimLeft` bases, truncate at the
+first quality `<= truncQ`, discard reads shorter than `truncLen` (measured on
+the raw read; `0` disables) and cut them to it, then discard reads shorter
+than `minLen`, with more than `maxN` N, more than `maxEE` expected errors or
+(with `rmPhix`) matching the phiX genome.
+"""
 Base.@kwdef struct FilterOptions
     trimLeft::Int = 0
     truncLen::Int = 0
@@ -208,11 +245,17 @@ Base.@kwdef struct FilterOptions
     maxLen::Int = typemax(Int)
     rmPhix::Bool = true  # discard reads matching phiX (R `rm.phix`)
 end
+"Reads read (`reads_in`) and written (`reads_out`) by `filterAndTrim`."
 struct FilterStats
     reads_in::Int
     reads_out::Int
 end
 
+"""
+Result of `assignTaxonomy`: one row per sequence, one column per rank; `taxa`
+holds the assigned names (`missing` below the bootstrap threshold) and
+`bootstrap` the bootstrap support of the best assignment at each rank.
+"""
 struct TaxonomyResult
     sequences::Vector{String}
     taxa::Matrix{Union{Missing,String}}

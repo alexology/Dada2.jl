@@ -1,4 +1,4 @@
-using DADA2
+using Dada2
 
 root = joinpath(@__DIR__,"generated","public")
 refs = readFasta(joinpath(root,"HMP_MOCK.v35.fasta"))

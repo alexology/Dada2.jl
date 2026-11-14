@@ -17,7 +17,7 @@ for (scenario in scenario_order) for (method in method_order) {
   summary <- rbind(summary,entry)
 }
 write.table(summary,file.path(root,"scientific_summary.tsv"),sep="\t",quote=FALSE,row.names=FALSE)
-dir.create("docs/figures",recursive=TRUE,showWarnings=FALSE)
+dir.create("docs/src/figures",recursive=TRUE,showWarnings=FALSE)
 draw <- function() {
   par(mfrow=c(3,1),mar=c(3,4.5,2,1),oma=c(3,0,1,0),las=1)
   shown <- c("julia_oracle","julia_learned","r_oracle","r_learned")
@@ -49,6 +49,6 @@ draw <- function() {
   mtext("Five seeded communities per condition; markers = means, bars = observed ranges (not confidence intervals)",
         outer=TRUE,side=1,line=1,cex=.8)
 }
-svg("docs/figures/scientific-validation.svg",width=10,height=10); draw(); dev.off()
-png("docs/figures/scientific-validation.png",width=1800,height=1800,res=180); draw(); dev.off()
+svg("docs/src/figures/scientific-validation.svg",width=10,height=10); draw(); dev.off()
+png("docs/src/figures/scientific-validation.png",width=1800,height=1800,res=180); draw(); dev.off()
 cat("Validated",nrow(data),"method/sample measurements; summary and scientific figures written.\n")

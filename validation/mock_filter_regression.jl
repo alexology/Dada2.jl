@@ -1,4 +1,4 @@
-using DADA2, Test
+using Dada2, Test
 
 # Requires the public raw reads and R-filtered outputs from scripts/scientific.ps1.
 # Use temporary outputs to preserve the frozen 0.2.0 scientific artifacts.
@@ -34,7 +34,7 @@ mktempdir() do dir
     path = joinpath(@__DIR__, "mock_filter_regression.tsv")
     open(path, "w") do io
         println(io, "julia_package_version\treads_in\tjulia_pairs\tr_pairs\tidentical_forward\tidentical_reverse")
-        println(io, pkgversion(DADA2), '\t', stats.reads_in, '\t', length(jf), '\t', length(rf),
+        println(io, pkgversion(Dada2), '\t', stats.reads_in, '\t', length(jf), '\t', length(rf),
             '\t', count(identity, identical.(jf, rf)), '\t', count(identity, identical.(jr, rr)))
     end
 end

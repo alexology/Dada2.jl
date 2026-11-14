@@ -59,6 +59,14 @@ function ham_endsfree(al0::Vector{UInt8}, al1::Vector{UInt8})
     count(p -> row_at(al0, p) != row_at(al1, p), i:j)
 end
 
+"""
+Sequence bytes for chimera tests. As upstream, which compares the characters
+themselves, `N` and other IUPAC codes are allowed and match only themselves,
+so `mergePairs(...; justConcatenate=true)` output (ten `N`) can be tested.
+No byte is zero, the gap code of the alignment rows.
+"""
+chimera_bytes(s::DNAInput) = Vector{UInt8}(codeunits(validated_dna(s; ambiguous=true, iupac=true)))
+
 struct ChimeraOptions
     allow_one_off::Bool
     min_one_off_par_dist::Int
@@ -107,7 +115,7 @@ explain the whole sequence alone (identical, shifted, internal indel) are
 ignored.
 """
 isBimera(sequence::DNAInput, parents::AbstractVector{<:DNAInput}; kwargs...) =
-    is_bimera(encode_dna(validated_dna(sequence)), [encode_dna(validated_dna(p)) for p in parents],
+    is_bimera(chimera_bytes(sequence), chimera_bytes.(parents),
               ChimeraOptions(; kwargs...), AlignScratch())
 
 """
@@ -122,7 +130,7 @@ function isBimeraDenovo(sequences::AbstractVector{<:DNAInput}, abundances::Abstr
                         minFoldParentOverAbundance=2, minParentAbundance=8, threaded=true, kwargs...)
     length(sequences) == length(abundances) || throw(ArgumentError("One abundance per sequence is required"))
     o = ChimeraOptions(; kwargs...)
-    seqs = [encode_dna(validated_dna(s)) for s in sequences]
+    seqs = chimera_bytes.(sequences)
     flags = fill(false, length(seqs))  # not a BitVector: written by several tasks
     foreach_scratch(length(seqs), threaded) do scratch, j
         a = abundances[j]
@@ -149,7 +157,7 @@ function isBimeraDenovoTable(table::SequenceTable; minSampleFraction=0.9, ignore
                              minFoldParentOverAbundance=1.5, minParentAbundance=2, threaded=true,
                              kwargs...)
     o = ChimeraOptions(; kwargs...)
-    seqs = [encode_dna(validated_dna(s)) for s in table.sequences]
+    seqs = chimera_bytes.(table.sequences)
     counts = table.counts; ncol = length(seqs)
     nflag = zeros(Int, ncol); nsam = zeros(Int, ncol)
     foreach_scratch(ncol, threaded) do scratch, j

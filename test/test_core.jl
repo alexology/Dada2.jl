@@ -35,15 +35,15 @@ end
     rows = read_tsv(joinpath(CORE, "nwalign.tsv"))[2:end]
     @test length(rows) == 400
     for (s1, s2, band, endsfree, vec, homo, al0, al1) in rows
-        a = DADA2.encode_dna(s1); b = DADA2.encode_dna(s2)
+        a = Dada2.encode_dna(s1); b = Dada2.encode_dna(s2)
         band = parse(Int, band); free = endsfree == "TRUE"
-        al = vec == "TRUE" ? DADA2.nwalign_vectorized(a, b, 5, -4, -8, free ? 0 : -8, band) :
-            DADA2.nwalign_endsfree(a, b, 5, -4, -8, band; homo_gap=parse(Int, homo), endsfree=free)
+        al = vec == "TRUE" ? Dada2.nwalign_vectorized(a, b, 5, -4, -8, free ? 0 : -8, band) :
+            Dada2.nwalign_endsfree(a, b, 5, -4, -8, band; homo_gap=parse(Int, homo), endsfree=free)
         @test (gapped(al.al0), gapped(al.al1)) == (al0, al1)
     end
-    gl = DADA2.nwalign_gapless(DADA2.encode_dna("ACGTA"), DADA2.encode_dna("ACG"))
+    gl = Dada2.nwalign_gapless(Dada2.encode_dna("ACGTA"), Dada2.encode_dna("ACG"))
     @test (gapped(gl.al0), gapped(gl.al1)) == ("ACGTA", "ACG--")
-    sub = DADA2.al2subs(DADA2.PairAlignment(DADA2.encode_dna("ACGT"), UInt8[1, 0, 4, 4]))
+    sub = Dada2.al2subs(Dada2.PairAlignment(Dada2.encode_dna("ACGT"), UInt8[1, 0, 4, 4]))
     @test sub.map == [1, 0, 2, 3] && sub.pos == [3] && (sub.nt0, sub.nt1) == ([3], [4])
 end
 
@@ -61,19 +61,19 @@ end
 end
 
 @testset "Core helpers" begin
-    @test DADA2.calc_pA(1, 0.5, true) ≈ 1 - exp(-0.5)
-    @test DADA2.calc_pA(2, 0.1, false) ≈ (1 - exp(-0.1)*1.1)/(1 - exp(-0.1))
-    @test DADA2.calc_pA(2, 1e-9, false) ≈ 5e-10 rtol=1e-6  # Taylor normalisation
+    @test Dada2.calc_pA(1, 0.5, true) ≈ 1 - exp(-0.5)
+    @test Dada2.calc_pA(2, 0.1, false) ≈ (1 - exp(-0.1)*1.1)/(1 - exp(-0.1))
+    @test Dada2.calc_pA(2, 1e-9, false) ≈ 5e-10 rtol=1e-6  # Taylor normalisation
     # The ordered k-mer count equals the shared count only for gapless pairs.
-    a = DADA2.kmer_words(DADA2.encode_dna("ACGTACGTTT")); b = DADA2.kmer_words(DADA2.encode_dna("ACGTACGATT"))
-    @test DADA2.kord_dot(a, b) == DADA2.kmer_dot(sort(a), sort(b))
-    c = DADA2.kmer_words(DADA2.encode_dna("CGTACGTTTA"))
-    @test DADA2.kord_dot(a, c) < DADA2.kmer_dot(sort(a), sort(c))
+    a = Dada2.kmer_words(Dada2.encode_dna("ACGTACGTTT")); b = Dada2.kmer_words(Dada2.encode_dna("ACGTACGATT"))
+    @test Dada2.kord_dot(a, b) == Dada2.kmer_dot(sort(a), sort(b))
+    c = Dada2.kmer_words(Dada2.encode_dna("CGTACGTTTA"))
+    @test Dada2.kord_dot(a, c) < Dada2.kmer_dot(sort(a), sort(c))
     short = Derep(["ACGTA", "ACGTT"], [5, 1], [fill(30.0, 5), fill(30.0, 5)])
     @test_throws ArgumentError dada(short)
     # A cache built with other options is reset, not reused.
     d = Derep(["ACGTACGTACGT", "ACGTACGAACGT"], [50, 3], [fill(30.0, 12), fill(30.0, 12)])
-    cache = DADA2.InferenceCache(d)
+    cache = Dada2.InferenceCache(d)
     first = dada(d; _cache=cache)
     @test dada(d; _cache=cache, band=-1).assignments == first.assignments
     @test cache.options.band == -1
@@ -108,14 +108,14 @@ end
         d = Derep([s], [2], [fill(30.0, len)])
         @test sum(dada(d).transitions) == 2len
         @test dada(d).transitions == dada(d; vectorizedAlignment=false).transitions
-        al = DADA2.nwalign_vectorized(DADA2.encode_dna(s), DADA2.encode_dna(s), 5, -4, -8, 0, 16)
-        @test al.al0 == al.al1 == DADA2.encode_dna(s)
+        al = Dada2.nwalign_vectorized(Dada2.encode_dna(s), Dada2.encode_dna(s), 5, -4, -8, 0, 16)
+        @test al.al0 == al.al1 == Dada2.encode_dna(s)
     end
     # DD6: every new comparison reaches the cache, also with several tasks.
     seqs = unique([String(rand(rng, UInt8.(['A','C','G','T']), 6)) for _ in 1:200])[1:64]
     d = Derep(seqs, fill(2, 64), [fill(30.0, 6) for _ in 1:64])
     complete = map(1:200) do _
-        cache = DADA2.InferenceCache(d)
+        cache = Dada2.InferenceCache(d)
         dada(d; _cache=cache, threaded=true, maxClusters=1)
         length(cache.compare[cache.order[1]]) == 64
     end
@@ -129,9 +129,9 @@ end
         end
     end
     # DD8: the extended-precision sum ignores the caller's BigFloat precision.
-    reference = DADA2.long_double_sum([0.1, 0.2, 0.3])
-    @test setprecision(() -> DADA2.long_double_sum([0.1, 0.2, 0.3]), BigFloat, 32) == reference
-    @test setprecision(() -> DADA2.long_double_sum([0.1, 0.2, 0.3]), BigFloat, 512) == reference
+    reference = Dada2.long_double_sum([0.1, 0.2, 0.3])
+    @test setprecision(() -> Dada2.long_double_sum([0.1, 0.2, 0.3]), BigFloat, 32) == reference
+    @test setprecision(() -> Dada2.long_double_sum([0.1, 0.2, 0.3]), BigFloat, 512) == reference
 end
 
 @testset "Fast paths equal the reference computations" begin
@@ -141,19 +141,19 @@ end
         # Long repeats push some k-mer counts above the 255 kept in the dense bytes.
         s = vcat(rand(rng, bases, rand(rng, 6:300)), repeat(rand(rng, bases, rand(rng, 1:3)), rand(rng, 0:400)))
         t = vcat(rand(rng, bases, rand(rng, 6:300)), repeat(rand(rng, bases, rand(rng, 1:3)), rand(rng, 0:400)))
-        a = DADA2.RawSeq(DADA2.encode_dna(String(s)), UInt8[], true)
-        b = DADA2.RawSeq(DADA2.encode_dna(String(t)), UInt8[], true)
-        wa = DADA2.kmer_words(a.seq); wb = DADA2.kmer_words(b.seq)
-        @test DADA2.kmer_dot(a, b) == DADA2.kmer_dot(sort(wa), sort(wb))
-        @test DADA2.kord_dot(a.seq, b.seq) == DADA2.kord_dot(wa, wb)
+        a = Dada2.RawSeq(Dada2.encode_dna(String(s)), UInt8[], true)
+        b = Dada2.RawSeq(Dada2.encode_dna(String(t)), UInt8[], true)
+        wa = Dada2.kmer_words(a.seq); wb = Dada2.kmer_words(b.seq)
+        @test Dada2.kmer_dot(a, b) == Dada2.kmer_dot(sort(wa), sort(wb))
+        @test Dada2.kord_dot(a.seq, b.seq) == Dada2.kord_dot(wa, wb)
         x = rand(rng, 0x01:0x04, rand(rng, 20:250)); y = copy(x)
         for _ in 1:rand(rng, 0:6)
             y[rand(rng, eachindex(y))] = rand(rng, 0x01:0x04)
         end
         rand(rng) < 0.4 && deleteat!(y, rand(rng, 2:length(y)-1))
         for (p, q) in ((x, y), (y, x)), band in (16, -1)
-            full = DADA2.CompactSub(DADA2.nwalign_vectorized(p, q, 5, -4, -8, 0, band))
-            fast = DADA2.nwalign_vectorized(p, q, 5, -4, -8, 0, band; compact=Val(true))
+            full = Dada2.CompactSub(Dada2.nwalign_vectorized(p, q, 5, -4, -8, 0, band))
+            fast = Dada2.nwalign_vectorized(p, q, 5, -4, -8, 0, band; compact=Val(true))
             @test (full.pos, full.trans) == (fast.pos, fast.trans)
         end
     end
@@ -173,19 +173,19 @@ end
     @test learnErrors(dereps[1]; nbases=1).transitions == learnErrors(dereps[1:1]).transitions
     @test_throws ArgumentError learnErrors(dereps; nbases=0)
     # DD11: quality sums are widened before they can overflow.
-    builder = DADA2.DerepBuilder(; keepmap=false)
-    DADA2.add_read!(builder, FastqRecord("a", "ACGTACGT", fill(40, 8)))
-    DADA2.add_read!(builder, FastqRecord("b", "ACGTACGT", fill(40, 8)))
+    builder = Dada2.DerepBuilder(; keepmap=false)
+    Dada2.add_read!(builder, FastqRecord("a", "ACGTACGT", fill(40, 8)))
+    Dada2.add_read!(builder, FastqRecord("b", "ACGTACGT", fill(40, 8)))
     limit = Int(typemax(UInt32) ÷ 93)
     builder.counts[1] = limit                       # state reached after `limit` reads
     builder.quality_sums[1] = fill(UInt32(40 * limit), 8)
-    DADA2.add_read!(builder, FastqRecord("c", "ACGTACGT", fill(40, 8)))
+    Dada2.add_read!(builder, FastqRecord("c", "ACGTACGT", fill(40, 8)))
     @test builder.quality_sums[1] isa Vector{UInt64}
     @test builder.quality_sums[1] == fill(UInt64(40) * (limit + 1), 8)
-    @test DADA2.finish(builder).qualities[1] == fill(40.0, 8)
+    @test Dada2.finish(builder).qualities[1] == fill(40.0, 8)
     # DD9: serial preparation gives the same uniques as the parallel one.
     d = dereps[1]
-    serial = DADA2.InferenceCache(d; threaded=false); parallel = DADA2.InferenceCache(d; threaded=true)
+    serial = Dada2.InferenceCache(d; threaded=false); parallel = Dada2.InferenceCache(d; threaded=true)
     @test all(i -> (serial.raws[i].seq, serial.raws[i].qual, collect(serial.raws[i].kmer)) ==
                    (parallel.raws[i].seq, parallel.raws[i].qual, collect(parallel.raws[i].kmer)),
               eachindex(serial.raws))

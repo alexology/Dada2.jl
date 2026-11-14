@@ -135,7 +135,7 @@ end
     @test isPhiX(sequences; wordSize=20, minMatches=1) == expected("w20_m1")
     # filterAndTrim discards phiX reads unless rmPhix=false.
     mktempdir() do dir
-        phix = DADA2.PHIX_GENOME[2001:2150]
+        phix = Dada2.PHIX_GENOME[2001:2150]
         input = joinpath(dir, "in.fastq")
         write(input, "@phix\n$phix\n+\n$(repeat('I', 150))\n@other\n$(repeat("ACGTTGCA", 18))AC\n+\n$(repeat('I', 146))\n")
         @test filterAndTrim(input, joinpath(dir, "a.fastq")).reads_out == 1
@@ -163,12 +163,12 @@ end
              FastqRecord("b", "ACGTACGT", [31, 31, 31, 31, 31, 31, 31, 40]),
              FastqRecord("c", "TTTTACGT", fill(20, 8))]
     d = dereplicate(reads)
-    @test d.qualities isa DADA2.MeanQualities
+    @test d.qualities isa Dada2.MeanQualities
     @test d.qualities[1] == ([30, 31, 32, 33, 34, 35, 36, 37] .+ [31, 31, 31, 31, 31, 31, 31, 40]) ./ 2
     @test d.qualities[2] == fill(20.0, 8)
     @test d.qualities == [[30.5, 31.0, 31.5, 32.0, 32.5, 33.0, 33.5, 38.5], fill(20.0, 8)]
-    @test DADA2.rounded_qualities(d.qualities, 1) == UInt8[31, 31, 32, 32, 33, 33, 34, 39]
-    @test DADA2.max_quality(d.qualities) == 38.5
+    @test Dada2.rounded_qualities(d.qualities, 1) == UInt8[31, 31, 32, 32, 33, 33, 34, 39]
+    @test Dada2.max_quality(d.qualities) == 38.5
 end
 
 @testset "Error learning with pooling identical to R (DD13)" begin
@@ -208,4 +208,32 @@ end
     @test_throws ArgumentError dada(d; omegaA=1)
     @test_throws ArgumentError dada(d; omegaP=1)
     @test_throws ArgumentError dada(d; omegaA=-1e-3)
+end
+
+@testset "Chimeras of N-joined sequences identical to R" begin
+    rows = read_tsv(joinpath(PIPELINE, "chimera_table.tsv"))
+    samples = String.(rows[1][2:end])
+    joined = [s[1:75] * "NNNNNNNNNN" * s[76:end] for s in String.(getindex.(rows[2:end], 1))]
+    counts = hcat([parse.(Int, r[2:end]) for r in rows[2:end]]...)
+    table = SequenceTable(samples, joined, counts)
+    flags = read_tsv(joinpath(PIPELINE, "chimera_flags_N.tsv"))
+    expected(name) = [r[findfirst(==(name), flags[1])] == "TRUE" for r in flags[2:end]]
+    for threaded in (false, true)
+        @test isBimeraDenovoTable(table; threaded) == expected("consensus")
+        @test isBimeraDenovoTable(table; allowOneOff=true, threaded) == expected("consensus_oneoff")
+        @test isBimeraDenovo(table; threaded) == expected("pooled")
+    end
+    # The whole justConcatenate path: merge, table, chimera removal.
+    err = ErrorModel(permutedims(hcat([parse.(Float64, r) for r in read_tsv(joinpath(PIPELINE, "err.tsv"))]...)))
+    results = map(("F", "R")) do side
+        dada(uniques_derep(joinpath(PIPELINE, "merge$(side)_uniques.tsv");
+                           readmap=joinpath(PIPELINE, "merge$(side)_readmap.txt")), err)
+    end
+    merged = mergePairs(results...; justConcatenate=true)
+    @test all(s -> occursin("NNNNNNNNNN", s), merged.sequences)
+    clean = removeBimeraDenovo(makeSequenceTable([merged]))
+    reference = read_tsv(joinpath(PIPELINE, "concat_nochim.tsv"))[2:end]
+    @test Dict(zip(clean.sequences, vec(clean.counts))) ==
+          Dict(String(r[1]) => parse(Int, r[2]) for r in reference)
+    @test isBimera("ACGTACGTNNACGT", ["ACGTACGTNNACGT"]) == false
 end

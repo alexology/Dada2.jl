@@ -7,7 +7,7 @@ $versionLine = Get-Content -LiteralPath (Join-Path $projectRoot 'Project.toml') 
 $packageVersion = [regex]::Match($versionLine, '"([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
 if (!$packageVersion) { throw 'Missing semantic package version' }
 $null = New-Item -ItemType Directory -Path $OutputDirectory -Force
-$archivePath = Join-Path $OutputDirectory "DADA2.jl-$packageVersion.zip"
+$archivePath = Join-Path $OutputDirectory "Dada2.jl-$packageVersion.zip"
 if (Test-Path -LiteralPath $archivePath) { throw "Archive already exists: $archivePath" }
 $temporaryPath = "$archivePath.tmp"
 if (Test-Path -LiteralPath $temporaryPath) { throw "Temporary archive already exists: $temporaryPath" }
@@ -18,7 +18,8 @@ foreach ($name in $files) { $included += Get-Item -LiteralPath (Join-Path $proje
 foreach ($name in $directories) {
     $included += Get-ChildItem -LiteralPath (Join-Path $projectRoot $name) -Recurse -File -Force | Where-Object {
         $_.FullName -notlike '*\validation\generated\*' -and
-        $_.FullName -notlike '*/validation/generated/*' -and $_.Name -ne 'results.tsv'
+        $_.FullName -notlike '*/validation/generated/*' -and
+        $_.FullName -notlike '*\docs\build\*' -and $_.FullName -notlike '*/docs/build/*' -and $_.Name -ne 'results.tsv'
     }
 }
 Add-Type -AssemblyName System.IO.Compression
@@ -27,7 +28,7 @@ $archive = [IO.Compression.ZipFile]::Open($temporaryPath, [IO.Compression.ZipArc
 try {
     foreach ($file in ($included | Sort-Object FullName)) {
         $relative = $file.FullName.Substring($projectRoot.Length + 1).Replace('\','/')
-        $entry = $archive.CreateEntry("DADA2.jl/$relative", [IO.Compression.CompressionLevel]::Optimal)
+        $entry = $archive.CreateEntry("Dada2.jl/$relative", [IO.Compression.CompressionLevel]::Optimal)
         $entry.LastWriteTime = [DateTimeOffset]::new(2020,1,1,0,0,0,[TimeSpan]::Zero)
         $source = [IO.File]::OpenRead($file.FullName)
         try {
