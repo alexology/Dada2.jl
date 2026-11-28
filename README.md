@@ -192,14 +192,24 @@ R can be faster (0.51 s against 0.71 s for 4,152 unique sequences). Repeat the
 comparison on your data with [benchmark/pipeline_timing.jl](benchmark/pipeline_timing.jl) and
 [benchmark/pipeline_timing.R](benchmark/pipeline_timing.R).
 
-Several threads are used for the comparisons inside `dada`, for samples in
-parallel and for the preparation of the uniques. The alignment cache speeds up
-error learning; it keeps 4 bytes and a bit per compared pair of uniques, 4 more
-per aligned pair and 3 per substitution (about 100 MB for 94,000 AVITI uniques
-of 260 bp and 134 centres); `cacheAlignments=false` saves it at the cost of
-repeating the alignments, as R does. The k-mer counts take 1 KB per unique
-sequence. On several nodes, learn the error model once and
-distribute the per-sample inference through the job scheduler.
+Several threads are used inside `dada` (comparisons, shuffles, budding and
+p-values), for samples in parallel and for the preparation of the uniques.
+The alignment cache speeds up error learning, whose rounds reuse it; it keeps
+4 bytes and a bit per compared pair of uniques, 4 more per aligned pair and 3
+per substitution (about 100 MB for 94,000 AVITI uniques of 260 bp and 134
+centres); `cacheAlignments=false` saves it at the cost of repeating the
+alignments, as R does. `dada` on its own keeps no alignment cache. The k-mer
+counts take 1 KB per unique sequence and pooled qualities 8 bytes per base.
+
+With `pool=true` the time grows with the pooled uniques times the ASVs found
+(every centre is compared with every unique): on real MiSeq COI reads of 210
+bases with 6 threads, 142,006 pooled uniques took 16 s, 330,976 took 66 s and
+805,371 (4,265 ASVs) took 291 s with 4.5 GB of resident memory.
+For large pools, learn the error model once on a subset (the `nbases` budget
+of `learnErrors`) and pass it to `dada(samples, err; pool=true)`, which then
+runs once; compare with `pool=:pseudo`, whose cost grows linearly with the
+samples. On several nodes, learn the error model once and distribute the
+per-sample inference through the job scheduler.
 
 ## Development
 

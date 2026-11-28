@@ -131,13 +131,8 @@ two agree whenever Int16 does not overflow.
 """
 function nwalign_vectorized(s1, s2, match::Integer, mismatch::Integer, gap::Integer, end_gap::Integer,
                             band::Integer; scratch::AlignScratch=AlignScratch(), compact::Val=Val(false))
-    shorter = min(length(s1), length(s2)); total = length(s1) + length(s2)
-    # In-band cells lie between the diagonal path from a free start and the
-    # best all-match path; global end gaps add at most end_gap per base.
-    bound = max(abs(match), abs(mismatch)) * shorter + (end_gap < 0 ? abs(end_gap) * total : 0) +
-            4 * (abs(match) + abs(mismatch) + abs(gap))
     # Two static calls rather than a type chosen at run time (no dynamic dispatch).
-    bound <= 32000 ?
+    int16_scores(length(s1), length(s2), match, mismatch, gap, end_gap) ?
         nwalign_vectorized(s1, s2, Int16(match), Int16(mismatch), Int16(gap), Int16(end_gap), Int(band), scratch, compact) :
         nwalign_vectorized(s1, s2, Int32(match), Int32(mismatch), Int32(gap), Int32(end_gap), Int(band), scratch, compact)
 end
@@ -298,15 +293,17 @@ end
 """
 Traceback of `nwalign_vectorized` that records only the substitutions of the
 query (the second sequence before any swap) against the reference, with the
-query positions and transitions of `CompactSub(al2subs-alignment)`.
+query positions and transitions of `CompactSub(al2subs-alignment)`. In a
+batch (`nwalign_vectorized_batch`) the cells hold `stride` lanes and the
+alignment is that of lane `lane`.
 """
-function compact_traceback(p, s1, s2, len1, len2, ncol, start_col, swap)
+function compact_traceback(p, s1, s2, len1, len2, ncol, start_col, swap, stride::Int=1, lane::Int=1)
     pos = UInt16[]; trans = UInt8[]
     i = len1; j = len2
     @inbounds while i > 0 || j > 0
         offset = 2*start_col + j - i
         offset >= 0 || error("N-W Align out of range.")
-        move = p[(i+j)*ncol + offset ÷ 2 + 1]
+        move = p[((i+j)*ncol + offset ÷ 2)*stride + lane]
         if move == 1
             i -= 1; j -= 1
             a = s1[i+1]; b = s2[j+1]
@@ -323,6 +320,184 @@ function compact_traceback(p, s1, s2, len1, len2, ncol, start_col, swap)
         end
     end
     CompactSub(reverse!(pos), reverse!(trans))
+end
+
+"Pairs aligned together by `nwalign_vectorized_batch`: 16 Int16 lanes fill an AVX2 register."
+const BATCH_LANES = 16
+
+"Reusable buffers of `nwalign_vectorized_batch`; each cell holds `BATCH_LANES` lanes."
+struct BatchScratch
+    d::Vector{Int16}
+    p::Vector{UInt8}
+    r1::Vector{UInt8}   # first sequences reversed, by position then lane
+    s2::Vector{UInt8}   # second sequences, by position then lane
+end
+BatchScratch() = BatchScratch(Int16[], UInt8[], UInt8[], UInt8[])
+
+"Whether `nwalign_vectorized` scores the pair in Int16 (the only type of the batched aligner)."
+function int16_scores(len0::Int, len1::Int, match, mismatch, gap, end_gap)
+    shorter = min(len0, len1); total = len0 + len1
+    # In-band cells lie between the diagonal path from a free start and the
+    # best all-match path; global end gaps add at most end_gap per base.
+    bound = max(abs(match), abs(mismatch)) * shorter + (end_gap < 0 ? abs(end_gap) * total : 0) +
+            4 * (abs(match) + abs(mismatch) + abs(gap))
+    bound <= 32000
+end
+
+"""
+`nwalign_vectorized(reference, queries[l], ...; compact=Val(true))` for up to
+`BATCH_LANES` queries of one length, aligned together: the band geometry
+depends only on the two lengths, so every statement of the single-pair
+aligner runs on all lanes at once, one pair per lane, with the same integer
+operations, tie-breaking and traceback. Requires Int16 scores
+(`int16_scores`). Returns the substitutions of each query.
+"""
+function nwalign_vectorized_batch(reference::Vector{UInt8}, queries::AbstractVector{Vector{UInt8}},
+                                  match::Int16, mismatch::Int16, gap::Int16, end_gap::Int16,
+                                  band::Int, scratch::BatchScratch)
+    L = BATCH_LANES; T = Int16
+    m = length(queries)
+    1 <= m <= L || throw(ArgumentError("1 to $L queries per batch"))
+    lenq = length(queries[1])
+    all(q -> length(q) == lenq, queries) || throw(ArgumentError("Queries of one batch must have one length"))
+    # As the single-pair aligner, the shorter sequence is the first one.
+    swap = length(reference) > lenq
+    len1, len2 = swap ? (lenq, length(reference)) : (length(reference), lenq)
+    first_seq(l) = swap ? queries[l] : reference
+    second_seq(l) = swap ? reference : queries[l]
+    band < 0 && (band = len2)
+    start_col = 1 + (1 + min(band, len1)) ÷ 2
+    ncol = 2 + start_col + min(len2-len1+band, len2) ÷ 2
+    nrow = len1 + len2 + 1
+    fill_val = (Int(typemin(T)) - min(min(Int(mismatch), Int(gap)), min(Int(match), 0))) % T
+    d = resize!(scratch.d, ncol*nrow*L)
+    p = resize!(scratch.p, ncol*nrow*L)
+    r1 = resize!(scratch.r1, len1*L); s2 = resize!(scratch.s2, len2*L)
+    @inbounds for l in 1:L
+        q = l <= m ? l : 1  # unused lanes repeat the first pair
+        a = first_seq(q); b = second_seq(q)
+        for i in 1:len1
+            r1[(i-1)*L + l] = a[len1-i+1]
+        end
+        for j in 1:len2
+            s2[(j-1)*L + l] = b[j]
+        end
+    end
+    # Cell of (row, col), counted from 0 as in upstream; lane l is at cell*L + l.
+    at(row, col) = row*ncol + col
+    setcell!(buffer, cell, v) = (@inbounds for l in 1:L; buffer[cell*L + l] = v; end)
+    for row in 0:nrow-1
+        setcell!(d, at(row,0), fill_val); setcell!(d, at(row,1), fill_val)
+        setcell!(d, at(row,ncol-2), fill_val); setcell!(d, at(row,ncol-1), fill_val)
+    end
+    setcell!(d, at(0,start_col), zero(T))
+    row = 1; col = start_col-1; d_free = end_gap
+    while row < 1 + min(band, len1)
+        setcell!(d, at(row,col), d_free); setcell!(p, at(row,col), 0x03)
+        row % 2 == 0 && (col -= 1)
+        row += 1; d_free += end_gap
+    end
+    row = 1; col = start_col; d_free = end_gap
+    while row < 1 + min(band+len2-len1, len2)
+        setcell!(d, at(row,col), d_free); setcell!(p, at(row,col), 0x02)
+        row % 2 == 1 && (col += 1)
+        row += 1; d_free += end_gap
+    end
+    row = 2; col_min = start_col; col_max = start_col
+    i_max = 0; j_min = 0; even = true
+    recalc_left = false; recalc_right = false
+    top = min(band, len1); right = min(band+len2-len1, len2)
+    @inbounds while row <= len1 + len2
+        width = col_max - col_min + 1
+        previous = at(row-2, col_min)
+        rbase = len1 - i_max; sbase = j_min + 1
+        left_base = at(row-1, col_min - even)
+        up_base = at(row-1, col_min + 1 - even)
+        out = at(row, col_min)
+        for k in 0:width-1
+            pc = (previous+k)*L; lc = (left_base+k)*L; uc = (up_base+k)*L; oc = (out+k)*L
+            rc = (rbase+k-1)*L; sc = (sbase+k-1)*L
+            if swap  # Precedence left > up > diag
+                @simd ivdep for l in 1:L
+                    diag = d[pc+l] + ifelse(r1[rc+l] == s2[sc+l], match, mismatch)
+                    left = d[lc+l] + gap; up = d[uc+l] + gap
+                    first = left >= up
+                    entry = ifelse(first, left, up); pentry = ifelse(first, 0x02, 0x03)
+                    keep = entry >= diag
+                    d[oc+l] = ifelse(keep, entry, diag); p[oc+l] = ifelse(keep, pentry, 0x01)
+                end
+            else     # Precedence up > left > diag
+                @simd ivdep for l in 1:L
+                    diag = d[pc+l] + ifelse(r1[rc+l] == s2[sc+l], match, mismatch)
+                    left = d[lc+l] + gap; up = d[uc+l] + gap
+                    first = up >= left
+                    entry = ifelse(first, up, left); pentry = ifelse(first, 0x03, 0x02)
+                    keep = entry >= diag
+                    d[oc+l] = ifelse(keep, entry, diag); p[oc+l] = ifelse(keep, pentry, 0x01)
+                end
+            end
+        end
+        if row == top
+            col_min -= 1; i_max += 1; j_min -= 1
+        end
+        row == right && (col_max += 1)
+        if end_gap > gap
+            if recalc_left
+                cell = at(row,col_min)*L
+                for l in 1:L
+                    free = d[left_base*L + l] + end_gap
+                    if free > d[cell+l]
+                        d[cell+l] = free; p[cell+l] = 0x02
+                    elseif !swap && free == d[cell+l] && p[cell+l] == 0x01
+                        p[cell+l] = 0x02
+                    elseif swap && free == d[cell+l] && p[cell+l] != 0x02
+                        p[cell+l] = 0x02
+                    end
+                end
+            end
+            i_max == len1 - 1 && (recalc_left = true)
+            if recalc_right
+                cell = at(row,col_max)*L; from = (up_base + col_max - col_min)*L
+                for l in 1:L
+                    free = d[from + l] + end_gap
+                    if free > d[cell+l]
+                        d[cell+l] = free; p[cell+l] = 0x03
+                    elseif !swap && free == d[cell+l] && p[cell+l] != 0x03
+                        p[cell+l] = 0x03
+                    elseif swap && free == d[cell+l] && p[cell+l] == 0x01
+                        p[cell+l] = 0x03
+                    end
+                end
+            end
+            (row+1) ÷ 2 + col_max - start_col == len2 && (recalc_right = true)
+        end
+        if row < band && row < len1
+            even && (col_min -= 1)
+            i_max += 1
+        elseif i_max < len1 - 1
+            if band % 2 == 0
+                even ? (j_min += 1) : (i_max += 1)
+            elseif even
+                col_min -= 1; i_max += 1
+            else
+                col_min += 1; j_min += 1
+            end
+        else
+            even || (col_min += 1)
+            j_min += 1
+        end
+        if row < right
+            even || (col_max += 1)
+        elseif (row+1) ÷ 2 + col_max - start_col < len2
+            if (band+len2-len1) % 2 == 0
+                even ? (col_max -= 1) : (col_max += 1)
+            end
+        else
+            even && (col_max -= 1)
+        end
+        row += 1; even = !even
+    end
+    [compact_traceback(p, first_seq(l), second_seq(l), len1, len2, ncol, start_col, swap, L, l) for l in 1:m]
 end
 
 # ---------------------------------------------------------------------------
@@ -358,20 +533,23 @@ function kmer_counts!(dense::AbstractVector{UInt8}, words::Vector{UInt16})
     sort!([w => 255 + c for (w, c) in extra]; by=first)
 end
 
-# Sum over k-mers of min(a, b), in blocks of 256 whose byte minima cannot
-# overflow a 16-bit lane (256 × 255 < 2^16): vectorizes as upstream's SSE.
-# Fixed trip counts: with a range computed from the length LLVM did not vectorize.
-function dense_min_sum(a::AbstractVector{UInt8}, b::AbstractVector{UInt8})
+# Sum over k-mers of min(a, b) in wrap-around arithmetic of type T: exact
+# whenever the true sum is below 2^(bits of T). Callers pass a bound on it
+# (the k-mers of the shorter sequence), so that the narrowest type is used:
+# with bytes the scan runs on 32 lanes, about 1.5 times as fast as 16 bits.
+# Fixed trip count: with a range computed from the length LLVM did not vectorize.
+function dense_min_sum(a::AbstractVector{UInt8}, b::AbstractVector{UInt8}, bound::Integer=typemax(Int))
     length(a) == length(b) == N_KMERS || throw(DimensionMismatch("k-mer count vectors"))
-    total = 0
-    @inbounds for block in 0:N_KMERS÷256-1
-        acc = UInt16(0); offset = 256block
-        @simd for i in 1:256
-            acc += UInt16(min(a[offset+i], b[offset+i]))
-        end
-        total += Int(acc)
+    bound <= typemax(UInt8) ? wrapped_min_sum(a, b, UInt8) :
+    bound <= typemax(UInt16) ? wrapped_min_sum(a, b, UInt16) : wrapped_min_sum(a, b, UInt32)
+end
+
+function wrapped_min_sum(a::AbstractVector{UInt8}, b::AbstractVector{UInt8}, ::Type{T}) where {T<:Unsigned}
+    acc = zero(T)
+    @inbounds @simd for i in 1:N_KMERS
+        acc += T(min(a[i], b[i]))
     end
-    total
+    Int(acc)
 end
 
 function true_count(dense::AbstractVector{UInt8}, overflow, k::Integer)
@@ -474,6 +652,25 @@ function CompactSub(al::PairAlignment)
     CompactSub(pos, trans)
 end
 
+"`CompactSub(nwalign_gapless(s0, s1))` without the alignment: paired positions that differ."
+function gapless_compact(s0::Vector{UInt8}, s1::Vector{UInt8})
+    n = min(length(s0), length(s1))
+    count = 0; zero_code = false
+    @inbounds for k in 1:n
+        count += s0[k] != s1[k]
+        zero_code |= (s0[k] == 0x00) | (s1[k] == 0x00)
+    end
+    zero_code && return CompactSub(nwalign_gapless(s0, s1))  # the gap code: as the alignment
+    pos = Vector{UInt16}(undef, count); trans = Vector{UInt8}(undef, count)
+    s = 0
+    @inbounds for k in 1:n
+        if s0[k] != s1[k]
+            s += 1; pos[s] = k; trans[s] = 4(s0[k]-1) + s1[k]
+        end
+    end
+    CompactSub(pos, trans)
+end
+
 struct AlignOptions
     match::Int
     mismatch::Int
@@ -525,7 +722,9 @@ RawSeq(seq::Vector{UInt8}, qual::Vector{UInt8}, use_kmers::Bool) = only(raw_seqs
 
 "Shared k-mer count of two uniques (sum of minimum multiplicities)."
 function kmer_dot(a::RawSeq, b::RawSeq)
-    total = dense_min_sum(a.kmer, b.kmer)
+    # Each byte minimum is at most the true one, so their sum is bounded by
+    # the k-mers of the shorter sequence.
+    total = dense_min_sum(a.kmer, b.kmer, min(length(a.seq), length(b.seq)) - KMER_SIZE + 1)
     (isempty(a.overflow) && isempty(b.overflow)) && return total
     # Saturated entries: replace the byte minimum by the exact one.
     for (k, _) in a.overflow
@@ -540,9 +739,11 @@ function kmer_dot(a::RawSeq, b::RawSeq)
     total
 end
 
-"Upstream `raw_align`: k-mer screen, gapless shortcut, then the chosen aligner."
-function raw_align(r0::RawSeq, r1::RawSeq, o::AlignOptions, use_kmers::Bool, kdist_cutoff::Float64,
-                   scratch::AlignScratch=AlignScratch(); compact::Bool=false)
+"Outcomes of the first steps of upstream `raw_align`."
+@enum PairRoute::UInt8 SCREENED GAPLESS ALIGN
+
+"The k-mer screen and the gapless shortcut of upstream `raw_align`."
+function pair_route(r0::RawSeq, r1::RawSeq, o::AlignOptions, use_kmers::Bool, kdist_cutoff::Float64)
     kdist = 0.0; gapless = false
     if use_kmers
         denominator = min(length(r0.seq), length(r1.seq)) - KMER_SIZE + 1.0
@@ -551,9 +752,21 @@ function raw_align(r0::RawSeq, r1::RawSeq, o::AlignOptions, use_kmers::Bool, kdi
         # The ordered count only matters for pairs that pass the screen.
         o.gapless && kdist <= kdist_cutoff && (gapless = kord_dot(r0.seq, r1.seq) == dot)
     end
-    if use_kmers && kdist > kdist_cutoff
+    use_kmers && kdist > kdist_cutoff ? SCREENED : o.band == 0 || gapless ? GAPLESS : ALIGN
+end
+
+"Upstream `raw_align`: k-mer screen, gapless shortcut, then the chosen aligner."
+function raw_align(r0::RawSeq, r1::RawSeq, o::AlignOptions, use_kmers::Bool, kdist_cutoff::Float64,
+                   scratch::AlignScratch=AlignScratch(); compact::Bool=false)
+    route_align(r0, r1, o, pair_route(r0, r1, o, use_kmers, kdist_cutoff), scratch; compact)
+end
+
+"The alignment of upstream `raw_align` after the screen; `nothing` if screened out."
+function route_align(r0::RawSeq, r1::RawSeq, o::AlignOptions, route::PairRoute,
+                     scratch::AlignScratch=AlignScratch(); compact::Bool=false)
+    if route == SCREENED
         nothing
-    elseif o.band == 0 || gapless
+    elseif route == GAPLESS
         nwalign_gapless(r0.seq, r1.seq)
     elseif o.vectorized
         compact ? nwalign_vectorized(r0.seq, r1.seq, o.match, o.mismatch, o.gap, 0, o.band; scratch,
@@ -741,6 +954,33 @@ function check_cache!(cache::InferenceCache, d::Derep, o::AlignOptions, cache_al
     cache
 end
 
+"""
+Outcome of comparing the uniques of a chunk with a centre, slot by slot
+(lambda, hamming distance, whether newly computed, substitutions). The
+pairs that need the vectorized aligner wait in `pending` (slots, one query
+length) and are aligned `BATCH_LANES` at a time.
+"""
+struct ChunkComparisons
+    lambda::Vector{Float64}
+    hamming::Vector{Int32}
+    fresh::Vector{Bool}
+    sub::Vector{Union{Nothing,CompactSub}}
+    pending::Vector{Int}
+    scratch::AlignScratch
+    batch::BatchScratch
+end
+ChunkComparisons(n::Int) = ChunkComparisons(zeros(n), fill(NULL_HAMMING, n), fill(false, n),
+                                            Vector{Union{Nothing,CompactSub}}(nothing, n), Int[],
+                                            AlignScratch(), BatchScratch())
+
+"Empty the slots for a chunk of `n` uniques (buffers kept)."
+function reset_slots!(r::ChunkComparisons, n::Int)
+    fill!(resize!(r.lambda, n), 0.0); fill!(resize!(r.hamming, n), NULL_HAMMING)
+    fill!(resize!(r.fresh, n), false); fill!(resize!(r.sub, n), nothing)
+    empty!(r.pending)
+    r
+end
+
 mutable struct Partition
     raws::Vector{RawSeq}
     reads::Vector{Int}
@@ -755,9 +995,12 @@ mutable struct Partition
     nalign::Int
     omegaA::Float64
     omegaP::Float64
-    # Scratch of `shuffle!`, reused across calls.
+    # Scratch of `shuffle!` and `compare!` (one per chunk), reused across calls.
     compmax::Vector{Comparison}
     emax::Vector{Float64}
+    chunk_buffers::Vector{ChunkComparisons}
+    comp_cuts::Vector{Vector{Int32}}       # see `comparison_cuts!`
+    cut_ranges::Vector{UnitRange{Int}}
 end
 
 function add_raw!(c::Cluster, b::Partition, r::Int)
@@ -788,7 +1031,8 @@ function Partition(raws, reads, prior, omegaA, omegaP)
     n = length(raws)
     b = Partition(raws, reads, prior, zeros(n), fill(-999.0, n), fill(NO_COMPARISON, n),
                   falses(n), trues(n), Cluster[], sum(reads), 0, omegaA, omegaP,
-                  Vector{Comparison}(undef, n), Vector{Float64}(undef, n))
+                  Vector{Comparison}(undef, n), Vector{Float64}(undef, n), ChunkComparisons[],
+                  Vector{Int32}[], UnitRange{Int}[])
     c = Cluster()
     c.birth_e = b.total
     for r in 1:n
@@ -810,15 +1054,54 @@ struct DadaOptions
     threaded::Bool
 end
 
-function compare_one(b::Partition, o::DadaOptions, center::Int, index::Int,
-                     cutoff::Float64, scratch::AlignScratch)
-    center_reads = b.reads[center]
-    if o.greedy && (b.reads[index] > center_reads || b.lock[index])
-        return 0.0, NULL_HAMMING, false, nothing
+function set_comparison!(r::ChunkComparisons, q::Int, raw::RawSeq, sub::Union{Nothing,CompactSub},
+                         err::Matrix{Float64})
+    r.fresh[q] = true; r.sub[q] = sub
+    if sub !== nothing
+        r.lambda[q] = compute_lambda(raw, sub, err); r.hamming[q] = Int32(length(sub.pos))
     end
-    sub = compact_sub_new(b.raws[center], b.raws[index], o.align, o.align.use_kmers, cutoff, scratch)
-    sub === nothing && return 0.0, NULL_HAMMING, true, sub
-    compute_lambda(b.raws[index], sub, o.err), Int32(length(sub.pos)), true, sub
+    r
+end
+
+"Align the pending pairs of `chunk` with the centre together."
+function flush_pending!(r::ChunkComparisons, b::Partition, o::DadaOptions, center::Int, chunk)
+    isempty(r.pending) && return r
+    queries = [b.raws[chunk[q]].seq for q in r.pending]
+    a = o.align
+    subs = nwalign_vectorized_batch(b.raws[center].seq, queries, Int16(a.match), Int16(a.mismatch),
+                                    Int16(a.gap), Int16(0), a.band, r.batch)
+    for (q, sub) in zip(r.pending, subs)
+        set_comparison!(r, q, b.raws[chunk[q]], sub, o.err)
+    end
+    empty!(r.pending)
+    r
+end
+
+"""
+Upstream comparison of unique `chunk[q]` with the centre, without cache:
+greedy skip, k-mer screen, gapless shortcut, alignment. Pairs for the
+vectorized aligner are batched with others of the same query length (same
+integer operations per pair, hence the same alignment as one at a time).
+"""
+function compare_fresh!(r::ChunkComparisons, b::Partition, o::DadaOptions, center::Int, chunk,
+                        q::Int, cutoff::Float64)
+    index = chunk[q]
+    o.greedy && (b.reads[index] > b.reads[center] || b.lock[index]) && return r
+    r0 = b.raws[center]; r1 = b.raws[index]; a = o.align
+    route = pair_route(r0, r1, a, a.use_kmers, cutoff)
+    if route == ALIGN && a.vectorized &&
+       int16_scores(length(r0.seq), length(r1.seq), a.match, a.mismatch, a.gap, 0)
+        if !isempty(r.pending) && length(b.raws[chunk[r.pending[1]]].seq) != length(r1.seq)
+            flush_pending!(r, b, o, center, chunk)
+        end
+        push!(r.pending, q)
+        length(r.pending) == BATCH_LANES && flush_pending!(r, b, o, center, chunk)
+        return r
+    end
+    sub = route == GAPLESS ? gapless_compact(r0.seq, r1.seq) :
+          (al = route_align(r0, r1, a, route, r.scratch; compact=true);
+           al === nothing ? nothing : al isa CompactSub ? al : CompactSub(al))
+    set_comparison!(r, q, r1, sub, o.err)
 end
 
 """
@@ -908,15 +1191,20 @@ function compare!(b::Partition, i::Int, cache::InferenceCache, o::DadaOptions, c
     cached = cache.cache_alignments ? cache.compare[center] : nothing
     chunks = work_chunks(n, o.threaded)
     out = [CompareChunk() for _ in chunks]
+    while length(b.chunk_buffers) < length(chunks)
+        push!(b.chunk_buffers, ChunkComparisons(0))
+    end
     work(k) = begin
-        local scratch = AlignScratch()
         chunk = chunks[k]; result = out[k]
+        # First every comparison of the chunk (alignments in batches), then
+        # upstream's storing rule in index order.
+        slots = reset_slots!(b.chunk_buffers[k], length(chunk))
         # Cursor into the cached, index-ordered comparisons of this centre, and
         # number of aligned entries before it (to find their substitutions).
         cursor = cached === nothing ? 1 : searchsortedfirst(cached.index, Int32(first(chunk)))
         rank = cached === nothing ? 0 : count(view(cached.aligned, 1:cursor-1))
         center_reads = b.reads[center]
-        for index in chunk
+        for (q, index) in enumerate(chunk)
             hit = false
             if cached !== nothing
                 while cursor <= length(cached.index) && cached.index[cursor] < index
@@ -924,9 +1212,17 @@ function compare!(b::Partition, i::Int, cache::InferenceCache, o::DadaOptions, c
                 end
                 hit = cursor <= length(cached.index) && cached.index[cursor] == index
             end
-            lambda, hamming, fresh, sub = hit ?
-                compare_cached(b, o, index, center_reads, cached, cursor, rank) :
-                compare_one(b, o, center, index, cutoff, scratch)
+            if hit
+                slots.lambda[q], slots.hamming[q], _, _ =
+                    compare_cached(b, o, index, center_reads, cached, cursor, rank)
+            else
+                compare_fresh!(slots, b, o, center, chunk, q, cutoff)
+            end
+        end
+        flush_pending!(slots, b, o, center, chunk)
+        for (q, index) in enumerate(chunk)
+            lambda = slots.lambda[q]; hamming = slots.hamming[q]
+            fresh = slots.fresh[q]; sub = slots.sub[q]
             0 <= lambda <= 1 || error("Lambda out-of-range error.")
             fresh && cache.cache_alignments && record_fresh!(result, index, sub)
             if lambda * b.total > b.E_minmax[index]
@@ -969,40 +1265,150 @@ function compare_cached(b::Partition, o::DadaOptions, index::Int, center_reads::
     lambda, Int32(stop - from + 1), false, nothing
 end
 
-"Upstream `b_shuffle2`: move raws to the cluster expected to produce the most reads."
-function shuffle!(b::Partition)
+"Run `f(s)` for each piece `s` of `ranges`, in parallel when there are several."
+function foreach_piece(f, ranges::Vector{UnitRange{Int}})
+    if length(ranges) > 1
+        Threads.@threads for s in eachindex(ranges)
+            f(s)
+        end
+    else
+        foreach(f, eachindex(ranges))
+    end
+end
+
+"""
+For each cluster, the first of its comparisons in each range of raw indices
+(and one past the last): they never change once `compare!` has stored them,
+sorted by index, so they are found once per cluster rather than per shuffle.
+"""
+function comparison_cuts!(b::Partition, ranges::Vector{UnitRange{Int}})
+    if b.cut_ranges != ranges
+        empty!(b.comp_cuts); b.cut_ranges = copy(ranges)
+    end
+    for i in eachindex(b.clusters)
+        comps = b.clusters[i].comps
+        i <= length(b.comp_cuts) && last(b.comp_cuts[i]) == length(comps) + 1 && continue
+        cut = Int32[searchsortedfirst(comps, Comparison(0, Int32(Base.first(r)), 0.0, 0); by=c -> c.index)
+                    for r in ranges]
+        push!(cut, length(comps) + 1)
+        i <= length(b.comp_cuts) ? (b.comp_cuts[i] = cut) : push!(b.comp_cuts, cut)
+    end
+    b.comp_cuts
+end
+
+"""
+Upstream `b_shuffle2`: move raws to the cluster expected to produce the most reads.
+
+With `threaded`, the same result is computed in parallel:
+- the best comparison of each raw is found per range of raw indices; the
+  comparisons of a cluster are sorted by index (`compare!` appends them in
+  index order, once per cluster), so each range finds its own by bisection
+  and visits the clusters in the same order as upstream (same tie-breaking);
+- the raws to move are found first: scanning a cluster from its end, a move
+  swaps the last raw into an already visited position, and raws added during
+  the pass go to the end of their new cluster, which they never leave in it.
+  The positions that upstream moves are hence those found on the arrays at
+  the start, which are then moved in upstream's order.
+"""
+function shuffle!(b::Partition, threaded::Bool=false)
     n = length(b.raws)
     first = b.clusters[1].comps
     compmax = b.compmax; emax = b.emax  # every entry is set below
-    for index in 1:n
-        comp = first[index]
-        comp.index == index || error("Missing initial comparison")
-        compmax[index] = comp; emax[index] = comp.lambda * b.clusters[1].reads
-    end
-    for i in 2:length(b.clusters)
-        reads = b.clusters[i].reads
-        for comp in b.clusters[i].comps
-            e = comp.lambda * reads
-            if e > emax[comp.index]
-                compmax[comp.index] = comp; emax[comp.index] = e
+    reads1 = b.clusters[1].reads
+    ranges = work_chunks(n, threaded)
+    cuts = comparison_cuts!(b, ranges)
+    foreach_piece(ranges) do s
+        @inbounds for index in ranges[s]
+            comp = first[index]
+            comp.index == index || error("Missing initial comparison")
+            compmax[index] = comp; emax[index] = comp.lambda * reads1
+        end
+        for i in 2:length(b.clusters)
+            reads = b.clusters[i].reads; comps = b.clusters[i].comps; cut = cuts[i]
+            @inbounds for k in cut[s]:cut[s+1]-1
+                comp = comps[k]
+                e = comp.lambda * reads
+                if e > emax[comp.index]
+                    compmax[comp.index] = comp; emax[comp.index] = e
+                end
             end
         end
     end
-    shuffled = false
-    for i in eachindex(b.clusters)
-        c = b.clusters[i]
-        for k in length(c.raws):-1:1
-            r = c.raws[k]
-            target = Int(compmax[r].i)
-            target == i && continue
-            r == c.center && continue
-            pop_raw!(c, b, k)
-            add_raw!(b.clusters[target], b, r)
-            b.comp[r] = compmax[r]
-            shuffled = true
+    # Positions to move, in the order (cluster, position) of the raws.
+    offsets = cluster_offsets(b)
+    pieces = work_chunks(offsets[end], threaded)
+    moves = [Tuple{Int,Int}[] for _ in pieces]
+    foreach_piece(pieces) do s
+        for (i, k1, k2) in position_spans(offsets, pieces[s])
+            c = b.clusters[i]
+            @inbounds for k in k1:k2
+                r = c.raws[k]
+                Int(compmax[r].i) != i && r != c.center && push!(moves[s], (i, k))
+            end
         end
     end
-    shuffled
+    found = reduce(vcat, moves; init=Tuple{Int,Int}[])
+    # Upstream order: clusters in order, each from its end.
+    start = 1
+    while start <= length(found)
+        stop = start
+        while stop < length(found) && found[stop+1][1] == found[start][1]
+            stop += 1
+        end
+        for m in stop:-1:start
+            i, k = found[m]
+            c = b.clusters[i]; r = c.raws[k]
+            pop_raw!(c, b, k)
+            add_raw!(b.clusters[Int(compmax[r].i)], b, r)
+            b.comp[r] = compmax[r]
+        end
+        start = stop + 1
+    end
+    !isempty(found)
+end
+
+"Raws before each cluster in the order (cluster, position); the last entry is the total."
+function cluster_offsets(b::Partition)
+    offsets = Vector{Int}(undef, length(b.clusters) + 1); offsets[1] = 0
+    for (i, c) in enumerate(b.clusters)
+        offsets[i+1] = offsets[i] + length(c.raws)
+    end
+    offsets
+end
+
+"Spans `(i, first, last)` of the positions in cluster `i` of the raws numbered `range` (order of `cluster_offsets`)."
+function position_spans(offsets::Vector{Int}, range::UnitRange{Int})
+    spans = NTuple{3,Int}[]
+    isempty(range) && return spans
+    i = searchsortedlast(offsets, Base.first(range) - 1); g = Base.first(range)
+    while g <= last(range)
+        stop = min(last(range), offsets[i+1])
+        stop >= g && push!(spans, (i, g - offsets[i], stop - offsets[i]))
+        g = max(g, stop + 1); i += 1
+    end
+    spans
+end
+
+"First best candidates of `bud_candidates` among the raws of `spans` (zeros: none)."
+function range_candidates(b::Partition, o::DadaOptions, spans)
+    i0 = k0 = r0 = ip = kp = rp = 0
+    @inbounds for (i, k1, k2) in spans
+        c = b.clusters[i]
+        for k in max(k1, 2):k2  # position 1 is the center
+            r = c.raws[k]
+            b.reads[r] < o.min_abund && continue
+            comp = b.comp[r]
+            comp.hamming >= o.min_hamming || continue
+            o.min_fold <= 1 || b.reads[r] >= o.min_fold * comp.lambda * c.reads || continue
+            if r0 == 0 ? !isnan(b.p[r]) : better_raw(b, r, r0)
+                i0 = i; k0 = k; r0 = r
+            end
+            if b.prior[r] && (rp == 0 ? !isnan(b.p[r]) : better_raw(b, r, rp))
+                ip = i; kp = k; rp = r
+            end
+        end
+    end
+    (i0, k0, r0, ip, kp, rp)
 end
 
 function get_pA(b::Partition, r::Int, c::Cluster, detect_singletons::Bool)
@@ -1020,13 +1426,25 @@ end
 
 "Upstream `b_p_update`, including greedy locking on the first update of a cluster."
 function p_update!(b::Partition, o::DadaOptions)
-    for c in b.clusters
-        if c.update_e
-            for r in c.raws
+    # Each p-value depends only on its raw and cluster: those of the clusters
+    # to update are computed in parallel, over their raws.
+    updated = [i for (i, c) in enumerate(b.clusters) if c.update_e]
+    offsets = zeros(Int, length(updated) + 1)
+    for (u, i) in enumerate(updated)
+        offsets[u+1] = offsets[u] + length(b.clusters[i].raws)
+    end
+    pieces = work_chunks(offsets[end], o.threaded)
+    foreach_piece(pieces) do s
+        for (u, k1, k2) in position_spans(offsets, pieces[s])
+            c = b.clusters[updated[u]]
+            @inbounds for k in k1:k2
+                r = c.raws[k]
                 b.p[r] = get_pA(b, r, c, o.detect_singletons)
             end
-            c.update_e = false
         end
+    end
+    foreach(i -> b.clusters[i].update_e = false, updated)
+    for c in b.clusters
         if o.greedy && c.check_locks
             center_reads = b.reads[c.center]
             for r in c.raws
@@ -1039,23 +1457,31 @@ function p_update!(b::Partition, o::DadaOptions)
     b
 end
 
-"Most significant raws (abundance and prior), as searched by upstream `b_bud`."
+"Upstream's order of candidates in `b_bud`: lower p-value, then more reads."
+@inline better_raw(b::Partition, r::Int, m::Int) =
+    @inbounds(b.p[r] < b.p[m] || (b.p[r] == b.p[m] && b.reads[r] > b.reads[m]))
+
+"""
+Most significant raws (abundance and prior), as searched by upstream `b_bud`.
+
+Upstream keeps the first raw, in the order (cluster, position), that no
+later one beats; as the order is a strict weak one, that is the first best
+raw of the first range of raws holding a raw better than the start, so the
+ranges are searched in parallel (each from no candidate) and then combined
+in order. A NaN p-value is never chosen, as upstream.
+"""
 function bud_candidates(b::Partition, o::DadaOptions)
+    offsets = cluster_offsets(b)
+    ranges = work_chunks(offsets[end], o.threaded)
+    best = Vector{NTuple{6,Int}}(undef, length(ranges))
+    foreach_piece(ranges) do s
+        best[s] = range_candidates(b, o, position_spans(offsets, ranges[s]))
+    end
     minraw = minprior = b.clusters[1].center
     mini = minr = mini_prior = minr_prior = 0
-    for (i, c) in enumerate(b.clusters), k in 2:length(c.raws)  # position 1 is the center
-        r = c.raws[k]
-        b.reads[r] < o.min_abund && continue
-        comp = b.comp[r]
-        comp.hamming >= o.min_hamming || continue
-        o.min_fold <= 1 || b.reads[r] >= o.min_fold * comp.lambda * c.reads || continue
-        if b.p[r] < b.p[minraw] || (b.p[r] == b.p[minraw] && b.reads[r] > b.reads[minraw])
-            mini = i; minr = k; minraw = r
-        end
-        if b.prior[r] && (b.p[r] < b.p[minprior] ||
-                          (b.p[r] == b.p[minprior] && b.reads[r] > b.reads[minprior]))
-            mini_prior = i; minr_prior = k; minprior = r
-        end
+    for (i, k, r, ip, kp, rp) in best
+        r != 0 && better_raw(b, r, minraw) && ((mini, minr, minraw) = (i, k, r))
+        rp != 0 && better_raw(b, rp, minprior) && ((mini_prior, minr_prior, minprior) = (ip, kp, rp))
     end
     pA = b.p[minraw] * length(b.raws)
     pP = b.p[minprior]
@@ -1098,7 +1524,7 @@ function run_dada!(b::Partition, cache::InferenceCache, o::DadaOptions, max_clus
         compare!(b, newi, cache, o, o.align.kdist_cutoff)
         nshuffle = 0
         while true
-            shuffled = shuffle!(b)
+            shuffled = shuffle!(b, o.threaded)
             shuffled && (nshuffle += 1) < MAX_SHUFFLE && continue
             shuffled && (converged = false)  # Reached the maximum number of shuffles.
             break

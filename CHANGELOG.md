@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+Same results as before (checked against 0.1.0 on pooled real MiSeq samples:
+identical ASVs, counts, assignments, transitions and `$clustering`); faster
+and much smaller `dada`, above all with `pool=true`.
+
+- `dada` without a caller-supplied cache no longer keeps the alignment cache:
+  in one run each centre is compared once, so the cache was never read, while
+  it grew with uniques × centres (723 MiB for 142,006 pooled uniques, an
+  estimated 35 GB for 1.6 million). `cacheAlignments` now concerns the caches
+  that `learnErrors` reuses across rounds.
+- Comparisons with a centre align the pairs that need the vectorized aligner
+  16 at a time, one per SIMD lane (`nwalign_vectorized_batch`): the band
+  geometry depends only on the two lengths, so each pair goes through the
+  same integer operations, tie-breaking and traceback as alone.
+- The k-mer screen sums the byte minima in the narrowest exact type (bytes
+  for sequences up to 259 bases).
+- The shuffles, the search of the raw to bud and the p-value updates run in
+  parallel, with upstream's order and tie-breaking.
+- `pool=true` merges the samples' qualities without temporary copies.
+- Pooled `dada` on real MiSeq COI reads (210 bases, 6 threads): 142,006
+  uniques 32.6 → 16.2 s; 330,976 uniques 120 → 66 s, with no growth of the
+  resident memory during inference (was +2 GB); 805,371 uniques in 291 s
+  and 4.5 GB, where the cache alone would have needed about 12 GB.
+
 ## 0.1.0 — first release as Dada2.jl
 
 The package was renamed from DADA2.jl to Dada2.jl and its version restarted

@@ -70,10 +70,15 @@ function dada(d::Derep, err::ErrorModel=phredErrors(); omegaA=1e-40, omegaP=1e-4
                                 empty_clustering())
     all(s -> KMER_SIZE < ncodeunits(s) < 9999, d.sequences) ||
         throw(ArgumentError("Sequences must be longer than $KMER_SIZE and shorter than 9999 bases"))
-    cache = _cache === nothing ? InferenceCache(d; useKmers, cacheAlignments, threaded) : _cache
+    # A cache made here serves this run only, where each centre is compared
+    # once: keeping its alignments would cost memory (U × K pairs, gigabytes
+    # with pooled samples) and time without ever being read. Caches passed by
+    # `learnErrors` are reused across rounds and keep them.
+    reuse = _cache !== nothing
+    cache = reuse ? _cache : InferenceCache(d; useKmers, cacheAlignments=false, threaded)
     options = AlignOptions(match, mismatch, gap, homo, Int(band), useKmers, kdistCutoff,
                            vectorized, gapless)
-    check_cache!(cache, d, options, cacheAlignments)
+    check_cache!(cache, d, options, reuse && cacheAlignments)
     prior_set = Set(validated_dna.(priors))
     order = cache.order
     b = Partition(cache.raws, d.counts[order], [d.sequences[i] in prior_set for i in order],
@@ -284,10 +289,19 @@ function pool_dereps(samples::AbstractVector{Derep})
     sums = [zeros(ncodeunits(s)) for s in sequences]
     for d in samples, i in sortperm(1:length(d.sequences); by=i -> (-d.counts[i], i))
         j = position[d.sequences[i]]
-        counts[j] += d.counts[i]
-        sums[j] .+= d.qualities[i] .* d.counts[i]
+        c = d.counts[i]; acc = sums[j]
+        counts[j] += c
+        quality_length(d.qualities, i) == length(acc) || throw(DimensionMismatch("qualities of a unique"))
+        # The operations of `sums[j] .+= d.qualities[i] .* c`, without copies:
+        # with a million pooled uniques each copy of the qualities takes gigabytes.
+        @inbounds for pos in eachindex(acc)
+            acc[pos] += mean_quality(d.qualities, i, pos) * c
+        end
     end
-    qualities = [sums[j] ./ counts[j] for j in eachindex(sums)]
+    qualities = sums
+    for j in eachindex(qualities)
+        qualities[j] ./= counts[j]
+    end
     order = sortperm(1:length(sequences); by=j -> (-counts[j], j))
     pooled = Derep(sequences[order], counts[order], qualities[order])
     pooled, Dict(s => k for (k, s) in enumerate(pooled.sequences))

@@ -191,3 +191,50 @@ end
               eachindex(serial.raws))
     @test dada(d; threaded=false).assignments == dada(d; threaded=true).assignments
 end
+
+@testset "Batched and parallel paths equal the serial ones" begin
+    rng = MersenneTwister(31)
+    # Pairs aligned together give the alignments of one pair at a time.
+    for _ in 1:400
+        lr = rand(rng, [6, 12, 40, 150, 251])
+        ref = rand(rng, 0x01:0x04, lr)
+        lq = max(6, lr + rand(rng, -12:12))
+        queries = map(1:rand(rng, 1:Dada2.BATCH_LANES)) do _
+            q = lq <= lr ? ref[1:lq] : vcat(ref, rand(rng, 0x01:0x04, lq - lr))
+            for _ in 1:rand(rng, 0:8)
+                q[rand(rng, eachindex(q))] = rand(rng, 0x01:0x04)
+            end
+            if rand(rng) < 0.5 && lq > 8  # an indel of each kind, length kept
+                deleteat!(q, rand(rng, 2:lq-1)); insert!(q, rand(rng, 2:lq-1), rand(rng, 0x01:0x04))
+            end
+            rand(rng) < 0.1 ? rand(rng, 0x01:0x04, lq) : q
+        end
+        band = rand(rng, [16, 15, 1, 2, -1, 40])
+        got = Dada2.nwalign_vectorized_batch(ref, queries, Int16(5), Int16(-4), Int16(-8), Int16(0), band,
+                                             Dada2.BatchScratch())
+        @test all(zip(queries, got)) do (q, g)
+            want = Dada2.nwalign_vectorized(ref, q, 5, -4, -8, 0, band; compact=Val(true))
+            (want.pos, want.trans) == (g.pos, g.trans)
+        end
+    end
+    @test_throws ArgumentError Dada2.nwalign_vectorized_batch(UInt8[1, 2, 3, 4, 1, 2], [UInt8[1, 2, 3, 4, 1, 2],
+        UInt8[1, 2, 3, 4, 1]], Int16(5), Int16(-4), Int16(-8), Int16(0), 16, Dada2.BatchScratch())
+    # Substitutions of the gapless shortcut, read without the alignment.
+    @test all(1:2000) do _
+        a = rand(rng, 0x01:0x04, rand(rng, 1:60)); b = rand(rng, 0x01:0x04, rand(rng, 1:60))
+        x = Dada2.gapless_compact(a, b); y = Dada2.CompactSub(Dada2.nwalign_gapless(a, b))
+        (x.pos, x.trans) == (y.pos, y.trans)
+    end
+    # Whole inference: parallel shuffles, bud searches and p-value updates,
+    # and a cache kept by the caller, give the serial result.
+    d = derepFastq(joinpath(@__DIR__, "fixtures", "sam1F.fastq.gz"))
+    learned = learnErrors(d)
+    result(r) = (r.sequences, r.counts, r.assignments, r.transitions, r.clustering, r.converged, r.comparisons)
+    serial = result(dada(d, learned; threaded=false))
+    @test isequal(result(dada(d, learned; threaded=true)), serial)
+    @test isequal(result(dada(d, learned; _cache=Dada2.InferenceCache(d))), serial)
+    # The bud search and the shuffle keep upstream's order on ties.
+    seqs = [String(rand(rng, UInt8.(['A','C','G','T']), 40)) for _ in 1:300]
+    tied = Derep(seqs, fill(3, 300), [fill(30.0, 40) for _ in 1:300])
+    @test isequal(result(dada(tied; threaded=false)), result(dada(tied; threaded=true)))
+end
