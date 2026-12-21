@@ -1,0 +1,4 @@
+R 4.5.0
+dada2 1.36.0
+ShortRead 1.66.0
+Biostrings 2.76.0

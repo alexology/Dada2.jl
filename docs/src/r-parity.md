@@ -16,6 +16,10 @@ All checks use R 4.5.0 and dada2 1.36.0 on Windows, Julia 1.12.2.
 | Aligners (vectorized ends-free, classic, homopolymer, global) | 5,000 random pairs; 400 kept in `test/fixtures/core/nwalign.tsv` | identical alignments |
 | `dada` with a fixed error model | 98 simulated samples, 14 option sets, up to 4,152 uniques; 14 kept in `test/fixtures/core` | identical ASVs, abundances, per-unique map, transition counts and `$clustering` |
 | `loessErrfun` (interpolated `loess`) | 300 random transition matrices, sparse and binned qualities | relative difference ≤ 1.1e-12 |
+| `filterAndTrim` with `trimRight`, `minQ`, `orient.fwd` | 400 simulated reads and pairs (oriented, reversed, without primer, with N), 8 option sets including `n` blocks; `test/fixtures/utilities` | identical reads, order and counts |
+| `collapseNoMismatch` | 3 random tables with shifted, truncated, extended and substituted sequences and tied totals; `minOverlap`, `orderBy`, `vec` | identical tables |
+| `mergeSequenceTables` | 3 tables; `orderBy`, `repeats="sum"`, `tryRC` with reverse-complemented sequences | identical tables |
+| `removePrimers` | 300 simulated reads (IUPAC primers, 0–3 mismatches, cut primers, both strands, double matches, N); 5 option sets and a file without hits | identical reads and counts; no output when R writes none |
 | `makeBinnedQualErrfun` (bins 2, 12, 23, 37) | 40 random transition matrices, with and without non-binned qualities and with unobserved tail bins; `learnErrors` on 3 simulated samples with binned qualities, unpooled and `pool="pseudo"`; `test/fixtures/binned` | identical transitions and rounds; rates within 1e-14 |
 | `learnErrors` | real fixture and 2–8 simulated samples, `nbases` budgets on files and dereplicated samples, `pool=TRUE` and `"pseudo"`; kept in `test/fixtures/learn` and `test/fixtures/pipeline` | same rounds, identical transitions (see pooled learning below), rates within 1e-12 |
 | Pooling and pseudo-pooling | 4 samples with shared rare variants, plus 5 random sets; `test/fixtures/pipeline` | identical per-sample ASVs, maps and diagnostics |

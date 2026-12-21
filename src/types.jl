@@ -225,18 +225,23 @@ MergeResult(sequences, counts, accepted, rejected) =
                 MergeTable((String[], Int[], Int[], Int[], Int[], Int[], Int[], Union{Missing,Int}[], Bool[])))
 
 """
-    FilterOptions(; trimLeft=0, truncLen=0, truncQ=2, maxN=0, maxEE=2.0,
-                  minLen=20, maxLen=typemax(Int), rmPhix=true)
+    FilterOptions(; trimLeft=0, trimRight=0, truncLen=0, truncQ=2, maxN=0, minQ=0,
+                  maxEE=2.0, minLen=20, maxLen=typemax(Int), rmPhix=true)
 
 Read filters of R `filterAndTrim`, applied in R's order: discard raw reads
-longer than `maxLen`, remove the first `trimLeft` bases, truncate at the
-first quality `<= truncQ`, discard reads shorter than `truncLen` (measured on
-the raw read; `0` disables) and cut them to it, then discard reads shorter
-than `minLen`, with more than `maxN` N, more than `maxEE` expected errors or
+longer than `maxLen`, remove the first `trimLeft` bases, discard reads not
+longer than `trimRight` and remove their last `trimRight` bases, truncate at
+the first quality `<= truncQ`, discard reads shorter than `truncLen`
+(measured on the raw read; `0` disables) and cut them to it, then discard
+reads shorter than `minLen`, with more than `maxN` N, with a quality not above
+`minQ` (as R's code: a base *equal* to `minQ` discards the read, although R's
+documentation says "less than"), with more than `maxEE` expected errors or
 (with `rmPhix`) matching the phiX genome.
 """
 Base.@kwdef struct FilterOptions
     trimLeft::Int = 0
+    trimRight::Int = 0
+    minQ::Int = 0
     truncLen::Int = 0
     truncQ::Int = 2
     maxN::Int = 0

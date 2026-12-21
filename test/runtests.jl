@@ -248,6 +248,7 @@ end
 include("error_learning.jl")
 include("test_core.jl")
 include("test_pipeline.jl")
+include("test_utilities.jl")
 
 @testset "Pair merging and community tables" begin
     f = "AAAACCCCGGGG"; r = reverseComplement("CCCCGGGGTTTT")

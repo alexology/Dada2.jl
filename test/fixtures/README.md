@@ -52,6 +52,15 @@ outputs unpooled and with `pool="pseudo"` (error rates with 17 digits,
 transition counts, number of rounds). Regenerate with
 `Rscript validation/binned_reference.R`.
 
+## Utility fixtures
+
+`utilities/` holds simulated FASTQ files and R dada2 1.36.0 outputs of
+`filterAndTrim` with `trimRight`, `minQ` and `orient.fwd` (single-end and
+paired), of `removePrimers` with five option sets and a file without hits,
+and random sequence tables with the outputs of `collapseNoMismatch` and
+`mergeSequenceTables`. Regenerate with
+`Rscript validation/utilities_reference.R`.
+
 ## Pipeline fixtures
 
 `pipeline/` holds R dada2 1.36.0 outputs for four simulated samples denoised

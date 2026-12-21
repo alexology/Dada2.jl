@@ -52,19 +52,23 @@ scores.
 expectedErrors(q::AbstractVector{<:Integer}) = sum(x -> PHRED_PROB[Int(x)+1], q; init=0.0)
 expectedErrors(r::FastqRecord) = expectedErrors(r.quality)
 function check_options(o::FilterOptions)
-    o.trimLeft >= 0 && o.truncLen >= 0 && 0 <= o.truncQ <= 93 && o.maxN >= 0 &&
-        o.maxEE >= 0 && o.minLen >= 1 && o.maxLen >= o.minLen || throw(ArgumentError("Invalid filter options"))
+    o.trimLeft >= 0 && o.trimRight >= 0 && o.truncLen >= 0 && 0 <= o.truncQ <= 93 && o.maxN >= 0 &&
+        o.minQ >= 0 && o.maxEE >= 0 && o.minLen >= 1 && o.maxLen >= o.minLen || throw(ArgumentError("Invalid filter options"))
 end
-# Same order as R `fastqFilter`: maxLen on the raw read, trimLeft, truncQ on
-# the bases kept after trimLeft, then truncLen (measured on the raw read; R
-# ignores it when it does not exceed trimLeft) and minLen.
+# Same order as R `fastqFilter`: maxLen on the raw read, trimLeft, trimRight,
+# truncQ on the bases kept, then truncLen (measured on the raw read; R
+# ignores it when it does not exceed trimLeft), minLen, maxN, minQ, maxEE.
 function filtered(r::FastqRecord, o::FilterOptions)
     last = length(r.quality)
     last <= o.maxLen || return nothing
     first = o.trimLeft + 1
     last >= first || return nothing
-    low = findnext(q -> q <= o.truncQ, r.quality, first)
-    low !== nothing && (last = low-1)
+    if o.trimRight > 0
+        last - first + 1 > o.trimRight || return nothing
+        last -= o.trimRight
+    end
+    low = findfirst(q -> q <= o.truncQ, @view r.quality[first:last])
+    low !== nothing && (last = first + low - 2)
     if o.truncLen >= first
         last < o.truncLen && return nothing
         last = o.truncLen
@@ -73,6 +77,8 @@ function filtered(r::FastqRecord, o::FilterOptions)
     seq = r.sequence[first:last]
     count(==('N'), seq) <= o.maxN || return nothing
     q = @view r.quality[first:last]
+    # R tests minQ only above truncQ, where it can matter; strictly greater.
+    o.minQ > o.truncQ && minimum(q) <= o.minQ && return nothing
     expectedErrors(q) <= o.maxEE || return nothing
     o.rmPhix && is_phix(seq) && return nothing
     FastqRecord(r.id, seq, q)
@@ -103,32 +109,64 @@ function check_paths(inputs, outputs)
     any(isfile, outputs) && throw(ArgumentError("Output already exists"))
 end
 """
-    filterAndTrim(input, output; options=FilterOptions())
-    filterAndTrim(forward, reverse, outF, outR; optionsF=FilterOptions(), optionsR=FilterOptions())
+    filterAndTrim(input, output; options=FilterOptions(), orientFwd=nothing, n=100_000)
+    filterAndTrim(forward, reverse, outF, outR; optionsF=FilterOptions(), optionsR=FilterOptions(),
+                  orientFwd=nothing, n=100_000)
 
 Port of R `filterAndTrim`: filter and trim reads with `FilterOptions` and
 write the passing ones (gzip if the output name ends in `.gz`). Paired files
 must list reads in the same order with matching identifiers; a pair is kept
 only if both reads pass. Outputs are never overwritten. Returns
 `FilterStats`.
+
+`orientFwd` (R `orient.fwd`, A/C/G/T only) keeps only reads that start with
+it, before any other filter: single-end reads that do not are reverse
+complemented and kept if they then do; for pairs, the forward and reverse
+reads are swapped when the reverse read starts with it. As in R, within each
+block of `n` reads the reads already in orientation are written first, then
+the reoriented ones. Reads shorter than `orientFwd` are discarded (R stops
+with an error).
 """
-function filterAndTrim(input::AbstractString, output::AbstractString; options=FilterOptions())
+function filterAndTrim(input::AbstractString, output::AbstractString; options=FilterOptions(),
+                       orientFwd=nothing, n::Integer=100_000)
     check_options(options)
+    orient = checked_orient(orientFwd); n >= 1 || throw(ArgumentError("n must be positive"))
     check_paths([input], [output])
     reader = FastqReader(input)
-    n = kept = 0
+    total = 0; kept = Ref(0)  # Ref: updated inside the closures below
     tmp = nothing
     try
         tmp = temp_output(output)
         out = open_sequence(tmp, "w"; gzip=endswith(lowercase(output), ".gz"))
         try
-            for r in reader
-                n += 1
+            function emit(r)
                 f = filtered(r, options)
-                f === nothing && continue
+                f === nothing && return
                 write_record(out, f)
-                kept += 1
+                kept[] += 1
             end
+            block = FastqRecord[]
+            function flush_block()
+                rc = FastqRecord[]
+                for r in block
+                    if startswith(r.sequence, orient)
+                        emit(r)
+                    else
+                        c = reverse_record(r)
+                        startswith(c.sequence, orient) && push!(rc, c)
+                    end
+                end
+                foreach(emit, rc); empty!(block)
+            end
+            for r in reader
+                total += 1
+                if orient === nothing
+                    emit(r)
+                else
+                    push!(block, r); length(block) == n && flush_block()
+                end
+            end
+            orient === nothing || flush_block()
         finally
             close(out)
         end
@@ -139,8 +177,17 @@ function filterAndTrim(input::AbstractString, output::AbstractString; options=Fi
     finally
         close(reader)
     end
-    FilterStats(n, kept)
+    FilterStats(total, kept[])
 end
+function checked_orient(o)
+    o === nothing && return nothing
+    s = String(o)
+    !isempty(s) && all(in(codeunits("ACGT")), codeunits(s)) ||
+        throw(ArgumentError("Non-ACGT characters detected in orientFwd"))
+    s
+end
+"Reverse complement of a read, with its qualities reversed (ShortRead `reverseComplement`)."
+reverse_record(r::FastqRecord) = FastqRecord(r.id, reverseComplement(r.sequence), reverse(r.quality))
 # Outputs are written to temporary files in the destination directory and
 # renamed into place only after the whole run succeeded, so a failure never
 # leaves a partial file under the requested name.
@@ -180,12 +227,13 @@ function discard(path)
 end
 pair_id(id) = replace(first(split(id)), r"/[12]$" => "")
 function filterAndTrim(forward::AbstractString, reverse::AbstractString, outF::AbstractString, outR::AbstractString;
-                       optionsF=FilterOptions(), optionsR=FilterOptions())
+                       optionsF=FilterOptions(), optionsR=FilterOptions(), orientFwd=nothing, n::Integer=100_000)
     check_options(optionsF); check_options(optionsR)
+    orient = checked_orient(orientFwd); n >= 1 || throw(ArgumentError("n must be positive"))
     check_paths([forward, reverse], [outF, outR])
     resources = IO[]
     readers = FastqReader[]
-    n = kept = 0
+    total = 0; kept = Ref(0)
     tmps = String[]
     try
         push!(readers, FastqReader(forward)); push!(readers, FastqReader(reverse))
@@ -193,17 +241,37 @@ function filterAndTrim(forward::AbstractString, reverse::AbstractString, outF::A
             push!(tmps, temp_output(o))
             push!(resources, open_sequence(tmps[end], "w"; gzip=endswith(lowercase(o), ".gz")))
         end
+        function emit(f, r)
+            ff = filtered(f, optionsF); rr = filtered(r, optionsR)
+            (ff === nothing || rr === nothing) && return
+            write_record(resources[1], ff); write_record(resources[2], rr)
+            kept[] += 1
+        end
+        block = Tuple{FastqRecord,FastqRecord}[]
+        function flush_block()
+            swapped = Tuple{FastqRecord,FastqRecord}[]
+            for (f, r) in block
+                if startswith(f.sequence, orient)
+                    emit(f, r)
+                elseif startswith(r.sequence, orient)
+                    push!(swapped, (r, f))
+                end
+            end
+            foreach(p -> emit(p...), swapped); empty!(block)
+        end
         while true
             f = iterate(readers[1]); r = iterate(readers[2])
             f === nothing && r === nothing && break
             (f === nothing || r === nothing) && throw(ArgumentError("Paired FASTQ lengths differ"))
             pair_id(f[1].id) == pair_id(r[1].id) || throw(ArgumentError("Paired read IDs differ"))
-            n += 1
-            ff = filtered(f[1], optionsF); rr = filtered(r[1], optionsR)
-            (ff === nothing || rr === nothing) && continue
-            write_record(resources[1], ff); write_record(resources[2], rr)
-            kept += 1
+            total += 1
+            if orient === nothing
+                emit(f[1], r[1])
+            else
+                push!(block, (f[1], r[1])); length(block) == n && flush_block()
+            end
         end
+        orient === nothing || flush_block()
         foreach(close, resources); empty!(resources)
         publish_outputs(tmps, [outF, outR])
     catch
@@ -213,7 +281,7 @@ function filterAndTrim(forward::AbstractString, reverse::AbstractString, outF::A
     finally
         foreach(close, resources); foreach(close, readers)
     end
-    FilterStats(n, kept)
+    FilterStats(total, kept[])
 end
 mutable struct DerepBuilder
     index::Dict{String,Int}

@@ -16,6 +16,7 @@ FastqReader
 FilterOptions
 FilterStats
 filterAndTrim
+removePrimers
 expectedErrors
 isPhiX
 readFasta
@@ -57,6 +58,9 @@ alignSequences
 mergePairs
 MergeResult
 makeSequenceTable
+mergeSequenceTables
+collapseNoMismatch
+nwhamming
 SequenceTable
 ```
 

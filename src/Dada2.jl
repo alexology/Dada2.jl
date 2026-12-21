@@ -19,7 +19,7 @@ using LinearAlgebra: pinv, qr, svd, dot
 export FastqRecord, FastqReader, Derep, ErrorModel, ErrorLearningResult, DadaResult, SequenceTable,
        FilterOptions, FilterStats, MergeResult, TaxonomyResult,
        filterAndTrim, derepFastq, dereplicate, dada, learnErrors, phredErrors, errorDiagnostics,
-       makeBinnedQualErrfun,
+       makeBinnedQualErrfun, mergeSequenceTables, collapseNoMismatch, nwhamming, removePrimers,
        mergePairs, makeSequenceTable, removeBimeraDenovo, isBimeraDenovo, isBimeraDenovoTable, isBimera,
        reverseComplement, expectedErrors, alignSequences,
        assignTaxonomy, trainTaxonomy, TaxonomyModel, addSpecies, trainSpecies,
@@ -33,6 +33,8 @@ include("rloess.jl")
 include("errfuns.jl")
 include("inference.jl")
 include("community.jl")
+include("tables.jl")
+include("primers.jl")
 include("phix.jl")
 include("merge.jl")
 include("chimeras.jl")

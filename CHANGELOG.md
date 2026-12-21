@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### More of R dada2
+
+- `FilterOptions` gains `trimRight` and `minQ`, and `filterAndTrim` gains
+  `orientFwd` (R `orient.fwd`) and `n`, with R's order of operations and of
+  the reoriented reads within each block of `n` reads.
+- `mergeSequenceTables` (`repeats`, `orderBy`, `tryRC`),
+  `collapseNoMismatch` and `nwhamming`, as R.
+- `removePrimers`, as R with Biostrings matching (IUPAC codes, mismatches,
+  matches beyond the read ends) and orientation.
+- Identical to R dada2 1.36.0 on new fixtures (`test/fixtures/utilities`,
+  `validation/utilities_reference.R`).
+- Deviations: `orientFwd` discards reads shorter than it (R stops with an
+  error); `removePrimers` requires `maxMismatch` below the primer length and
+  does not support `allowIndels=true`; outputs are never overwritten.
+  `minQ` follows R's code: a base equal to `minQ` discards the read.
+
 ### Binned quality scores (NovaSeq)
 
 - `makeBinnedQualErrfun(bins)`, as R dada2: error rates estimated only at

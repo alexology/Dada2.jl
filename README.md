@@ -66,13 +66,16 @@ runs the whole pipeline on one or many samples from the command line
 
 | Function | Behaviour |
 | --- | --- |
-| `filterAndTrim`, `FilterOptions`, `isPhiX` | R `filterAndTrim`: `trimLeft`, `truncLen`, `truncQ`, `maxN`, `maxEE`, `minLen`, `maxLen`, phiX removal (`rmPhix`) |
+| `filterAndTrim`, `FilterOptions`, `isPhiX` | R `filterAndTrim`: `trimLeft`, `trimRight`, `truncLen`, `truncQ`, `maxN`, `minQ`, `maxEE`, `minLen`, `maxLen`, phiX removal (`rmPhix`), `orientFwd` |
+| `removePrimers` | R `removePrimers`: primer detection (IUPAC, mismatches, both strands) and trimming, e.g. PacBio full-length amplicons |
 | `derepFastq`, `dereplicate` | R `derepFastq`: counts, mean qualities, read map; uniques in R's order |
 | `learnErrors`, `errorDiagnostics` | R `learnErrors` with `loessErrfun`; training support by base and quality |
 | `makeBinnedQualErrfun` | R `makeBinnedQualErrfun`: error estimation for binned qualities (NovaSeq, NextSeq 2000), via `learnErrors(...; errorEstimationFunction=...)` |
 | `dada` | R `dada`: options of `setDadaOpt`, priors, `pool=true` and `pool=:pseudo`, `$clustering` diagnostics |
 | `mergePairs` | R `mergePairs`: `minOverlap`, `maxMismatch`, `trimOverhang`, `justConcatenate`; all pairs in `pairs` |
 | `makeSequenceTable` | Samples × ASVs table, columns by decreasing abundance |
+| `mergeSequenceTables` | R `mergeSequenceTables`: tables of several runs in one, `repeats`, `orderBy`, `tryRC` |
+| `collapseNoMismatch`, `nwhamming` | R `collapseNoMismatch`: merge ASVs identical up to shifts and length variation |
 | `removeBimeraDenovo`, `isBimeraDenovo`, `isBimeraDenovoTable`, `isBimera` | R chimera detection: `:consensus`, `:pooled`, `:per_sample`, `allowOneOff` |
 | `trainTaxonomy`, `assignTaxonomy` | k-mer naive Bayes classifier with bootstrap; reusable index |
 | `trainSpecies`, `addSpecies` | Exact matching of whole sequences or fragments; reusable index |
@@ -139,7 +142,8 @@ With the same inputs and options, the following give R's results, checked
 against R dada2 1.36.0 (R 4.5.0):
 
 - `filterAndTrim`, `derepFastq`, `dada` (all options, pooling, diagnostics),
-  `learnErrors`, `mergePairs` and the chimera functions, on fixtures generated
+  `learnErrors` (also with `makeBinnedQualErrfun`), `mergePairs`, the chimera
+  functions, `mergeSequenceTables`, `collapseNoMismatch` and `removePrimers`, on fixtures generated
   by R scripts in `validation/` and kept in `test/fixtures/`;
 - the whole pipeline on a real paired-end COI sample (292,050 read pairs,
   Element AVITI): identical filtered reads, error models within 1.3e-14,
