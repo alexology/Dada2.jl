@@ -100,6 +100,45 @@ end
     @test_throws ArgumentError learnErrors(files; maxClusters=2)
 end
 
+@testset "Binned-quality error function identical to R makeBinnedQualErrfun" begin
+    root = joinpath(@__DIR__, "fixtures", "binned")
+    matrix(path, T=Float64) = permutedims(hcat([parse.(T, r) for r in read_tsv(path)]...))
+    errfun = makeBinnedQualErrfun([2, 12, 23, 37])
+    for k in 1:40
+        trans = matrix(joinpath(root, "trans$(lpad(k, 2, '0')).tsv"), Int)
+        @test errfun(trans).rates ≈ matrix(joinpath(root, "err$(lpad(k, 2, '0')).tsv")) rtol=1e-14 atol=1e-17
+    end
+    # learnErrors on simulated reads with binned qualities, unpooled and pseudo-pooled.
+    files = [joinpath(root, "sample$i.fastq.gz") for i in 1:3]
+    for (name, pool) in (("unpooled", false), ("pseudo", :pseudo)), threaded in (false, true)
+        learned = learnErrors(files; errorEstimationFunction=errfun, pool, threaded)
+        @test learned.transitions == matrix(joinpath(root, "$(name)_trans.tsv"), Int)
+        @test learned.errors.rates ≈ matrix(joinpath(root, "$(name)_err.tsv")) rtol=1e-14 atol=1e-17
+        @test learned.iterations == parse(Int, readline(joinpath(root, "$(name)_info.txt")))
+        @test learned.converged
+    end
+    # Errors as in R; malformed bins are rejected up front (R fails later).
+    trans = zeros(Int, 16, 41); trans[1, 41] = 10
+    @test_throws ArgumentError errfun(trans)  # quality above the bins
+    trans = zeros(Int, 16, 41); trans[1, 2] = 10
+    @test_throws ArgumentError errfun(trans)  # quality below the bins
+    trans = zeros(Int, 16, 41)
+    for q in (2, 37), from in 1:4
+        trans[4(from-1)+from, q+1] = 100
+    end
+    @test_throws ArgumentError errfun(trans)  # bins 12 and 23 without exposure
+    @test_throws ArgumentError errfun(zeros(Int, 16, 41))
+    @test_throws ArgumentError makeBinnedQualErrfun(Int[])
+    @test_throws ArgumentError makeBinnedQualErrfun([37])
+    @test_throws ArgumentError makeBinnedQualErrfun([12, 2, 23])
+    @test_throws ArgumentError makeBinnedQualErrfun([2.5, 12])
+    # Custom estimators: a matrix of the right shape is accepted, anything else refused.
+    flat(t) = (r = fill(0.01, 16, size(t, 2)); r[[1, 6, 11, 16], :] .= 0.97; r)
+    @test learnErrors(files[1:1]; errorEstimationFunction=flat).errors.rates == flat(zeros(Int, 16, 41))
+    @test_throws ArgumentError learnErrors(files[1:1]; errorEstimationFunction=t -> fill(0.5, 16, 3))
+    @test_throws ArgumentError learnErrors(files[1:1]; errorEstimationFunction=t -> fill(2.0, 16, size(t, 2)))
+end
+
 @testset "Review regressions DD5-DD8" begin
     # DD5: Int16 scores overflow upstream from about 6,500 identical bases.
     rng = MersenneTwister(5)

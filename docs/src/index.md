@@ -66,6 +66,7 @@ runs the whole pipeline on one or many samples from the command line
 | `filterAndTrim`, `FilterOptions`, `isPhiX` | R `filterAndTrim`: `trimLeft`, `truncLen`, `truncQ`, `maxN`, `maxEE`, `minLen`, `maxLen`, phiX removal (`rmPhix`) |
 | `derepFastq`, `dereplicate` | R `derepFastq`: counts, mean qualities, read map; uniques in R's order |
 | `learnErrors`, `errorDiagnostics` | R `learnErrors` with `loessErrfun`; training support by base and quality |
+| `makeBinnedQualErrfun` | R `makeBinnedQualErrfun`: error estimation for binned qualities (NovaSeq, NextSeq 2000), via `learnErrors(...; errorEstimationFunction=...)` |
 | `dada` | R `dada`: options of `setDadaOpt`, priors, `pool=true` and `pool=:pseudo`, `$clustering` diagnostics |
 | `mergePairs` | R `mergePairs`: `minOverlap`, `maxMismatch`, `trimOverhang`, `justConcatenate`; all pairs in `pairs` |
 | `makeSequenceTable` | Samples × ASVs table, columns by decreasing abundance |

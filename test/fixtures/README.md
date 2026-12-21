@@ -42,6 +42,16 @@ repository root with `Rscript validation/core_reference.R`.
 second file (error rates with 17 digits, transition counts, number of
 rounds). Regenerate with `Rscript validation/learn_reference.R`.
 
+## Binned-quality fixtures
+
+`binned/` holds 40 random transition matrices (`transNN.tsv`) with the
+output of R dada2 1.36.0 `makeBinnedQualErrfun(c(2, 12, 23, 37))`
+(`errNN.tsv`), and three simulated FASTQ files whose qualities take only
+those values, with R `learnErrors(..., errorEstimationFunction=...)`
+outputs unpooled and with `pool="pseudo"` (error rates with 17 digits,
+transition counts, number of rounds). Regenerate with
+`Rscript validation/binned_reference.R`.
+
 ## Pipeline fixtures
 
 `pipeline/` holds R dada2 1.36.0 outputs for four simulated samples denoised

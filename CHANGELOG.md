@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Binned quality scores (NovaSeq)
+
+- `makeBinnedQualErrfun(bins)`, as R dada2: error rates estimated only at
+  the binned qualities (e.g. `[2, 12, 23, 37]` on NovaSeq) and interpolated
+  linearly between them, without LOESS.
+- `learnErrors` and pseudo-pooled `dada` accept `errorEstimationFunction`,
+  as R: `makeBinnedQualErrfun(bins)` or any function from 16 × Q transition
+  counts to an `ErrorModel` or a 16 × Q matrix. The default (`nothing`) is
+  still `loessErrfun`, so results without it are unchanged.
+- Identical to R dada2 1.36.0 on 40 random transition matrices and on
+  `learnErrors` with simulated binned reads, unpooled and pseudo-pooled
+  (`test/fixtures/binned`, `validation/binned_reference.R`).
+- Deviation: bins must be at least two strictly increasing non-negative
+  integers; R accepts other input and then fails or interpolates wrongly.
+
 ### Performance
 
 Same results as before (checked against 0.1.0 on pooled real MiSeq samples:

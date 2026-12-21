@@ -231,10 +231,12 @@ Infer each sample. `pool=true` denoises the pooled uniques once (R's
 `pool=:pseudo` first infers each sample, then infers again with the ASVs found
 in at least `pseudoPrevalence` samples or `pseudoAbundance` reads as priors.
 As in R, that second pass uses the error model re-estimated by `loessErrfun`
-from the transitions of the first pass, not `err`.
+from the transitions of the first pass, not `err`; another estimator can be
+given as `errorEstimationFunction` (e.g. `makeBinnedQualErrfun`).
 """
 function dada(samples::AbstractVector{Derep}, err::ErrorModel=phredErrors(); pool=false,
-              priors=String[], pseudoPrevalence=2, pseudoAbundance=Inf, kwargs...)
+              priors=String[], pseudoPrevalence=2, pseudoAbundance=Inf,
+              errorEstimationFunction=nothing, kwargs...)
     pool in (false, true, :pseudo) || throw(ArgumentError("pool must be false, true or :pseudo"))
     length(samples) <= 1 && (pool = false)
     if pool === true
@@ -246,8 +248,8 @@ function dada(samples::AbstractVector{Derep}, err::ErrorModel=phredErrors(); poo
     pool === :pseudo || return results
     pseudo = pseudo_priors(results, pseudoPrevalence, pseudoAbundance)
     # As upstream, the second pass uses the error model re-estimated with
-    # loessErrfun from the transitions of the first pass.
-    err2 = r_loess_errors(accumulate_transitions(results), nothing)
+    # errorEstimationFunction (loessErrfun) from the transitions of the first pass.
+    err2 = estimate_errors(errorEstimationFunction, accumulate_transitions(results))
     errs = [widen_errors(err2, ceil(Int, max_quality(d.qualities))) for d in samples]
     dada_each(samples, errs; priors=vcat(collect(priors), sort!(pseudo)), kwargs...)
 end
@@ -570,7 +572,8 @@ end
 function learn_errors_upstream(input::AbstractVector{Derep}; maxIter=10, span=0.75, omegaC=0.0,
                                threaded=true, cacheAlignments=true, useKmers=true,
                                rawsources=nothing, rawqmax=nothing, pool=false, priors=String[],
-                               pseudoPrevalence=2, pseudoAbundance=Inf, kwargs...)
+                               pseudoPrevalence=2, pseudoAbundance=Inf,
+                               errorEstimationFunction=nothing, kwargs...)
     !isempty(input) && all(s -> !isempty(s.counts), input) ||
         throw(ArgumentError("Cannot learn from empty samples"))
     maxIter >= 1 && isfinite(span) && 0 < span <= 1 || throw(ArgumentError("Invalid learning options"))
@@ -602,7 +605,7 @@ function learn_errors_upstream(input::AbstractVector{Derep}; maxIter=10, span=0.
     # Initialisation: maximal error rates and a single partition per sample.
     initial = [ErrorModel(ones(16, max(41, q + 1)), Val(:unchecked)) for q in qmax]
     trans, _, _ = round_trans(initial, 1, collect(String, priors))
-    err = r_loess_errors(trans, nothing; span)
+    err = estimate_errors(errorEstimationFunction, trans; span)
     rates = copy(err.rates)
     rates[[1, 6, 11, 16], :] .= 1.0
     err = ErrorModel(rates, Val(:unchecked))
@@ -615,7 +618,7 @@ function learn_errors_upstream(input::AbstractVector{Derep}; maxIter=10, span=0.
         push!(previous, err)
         trans, inference_converged, results =
             round_trans([widen(err, q) for q in qmax], 0, vcat(collect(String, priors), extra_priors))
-        updated = r_loess_errors(trans, nothing; span)
+        updated = estimate_errors(errorEstimationFunction, trans; span)
         push!(history, size(updated.rates) == size(err.rates) ?
             maximum(abs(log(max(updated.rates[i],1e-300)) - log(max(err.rates[i],1e-300)))
                     for i in eachindex(err.rates)) : Inf)
@@ -665,7 +668,8 @@ function upstream_training_data(paths::AbstractVector{<:AbstractString}, nbases:
 end
 
 """
-    learnErrors(samples_or_paths; nbases=100_000_000, maxIter=10, qualityMode=:mean, ...)
+    learnErrors(samples_or_paths; nbases=100_000_000, maxIter=10, qualityMode=:mean,
+                errorEstimationFunction=nothing, ...)
 
 Learn one error model shared by the samples, as R `learnErrors`: whole FASTQ
 files in order until more than `nbases` bases, a first round with maximal
@@ -676,6 +680,12 @@ input it gives R's error model, to rounding. Other keywords go to `dada`.
 As in R, `pool=true` learns on the pooled uniques of the samples and
 `pool=:pseudo` adds, from the second round on, the ASVs found in at least
 `pseudoPrevalence` samples of the previous round as priors.
+
+`errorEstimationFunction`, as in R, replaces `loessErrfun` in every round:
+`makeBinnedQualErrfun(bins)` for binned qualities (NovaSeq and other RTA3
+instruments), or any function from 16 × Q transition counts to an
+`ErrorModel` or a 16 × Q matrix of rates. `nothing` (default) is
+`loessErrfun` with `span`.
 
 Transitions are counted at the mean qualities of the dereplicated reads, as
 R. For FASTQ inputs, `qualityMode=:raw` counts them at the original read

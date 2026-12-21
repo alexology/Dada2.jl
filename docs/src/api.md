@@ -37,6 +37,7 @@ dereplicate
 ErrorModel
 phredErrors
 learnErrors
+makeBinnedQualErrfun
 ErrorLearningResult
 errorDiagnostics
 ```

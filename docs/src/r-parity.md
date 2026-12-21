@@ -16,6 +16,7 @@ All checks use R 4.5.0 and dada2 1.36.0 on Windows, Julia 1.12.2.
 | Aligners (vectorized ends-free, classic, homopolymer, global) | 5,000 random pairs; 400 kept in `test/fixtures/core/nwalign.tsv` | identical alignments |
 | `dada` with a fixed error model | 98 simulated samples, 14 option sets, up to 4,152 uniques; 14 kept in `test/fixtures/core` | identical ASVs, abundances, per-unique map, transition counts and `$clustering` |
 | `loessErrfun` (interpolated `loess`) | 300 random transition matrices, sparse and binned qualities | relative difference ≤ 1.1e-12 |
+| `makeBinnedQualErrfun` (bins 2, 12, 23, 37) | 40 random transition matrices, with and without non-binned qualities and with unobserved tail bins; `learnErrors` on 3 simulated samples with binned qualities, unpooled and `pool="pseudo"`; `test/fixtures/binned` | identical transitions and rounds; rates within 1e-14 |
 | `learnErrors` | real fixture and 2–8 simulated samples, `nbases` budgets on files and dereplicated samples, `pool=TRUE` and `"pseudo"`; kept in `test/fixtures/learn` and `test/fixtures/pipeline` | same rounds, identical transitions (see pooled learning below), rates within 1e-12 |
 | Pooling and pseudo-pooling | 4 samples with shared rare variants, plus 5 random sets; `test/fixtures/pipeline` | identical per-sample ASVs, maps and diagnostics |
 | `mergePairs` | default, `maxMismatch=2`, `trimOverhang`, `justConcatenate`, plus 5 random sets | identical pair tables |
